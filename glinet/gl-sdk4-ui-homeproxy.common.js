@@ -351,12 +351,13 @@
         this.toastMsg = msg;
         setTimeout(function () { if (self.toastMsg === msg) self.toastMsg = ""; }, 2600);
       },
-      callRpc: function (method, params) {
-        var sid = (this.$store && this.$store.state && this.$store.state.sid) || "";
+      callRpc: function (method, params, opts) {
         var fn = this.$rpcRequest || (typeof window !== "undefined" && window.$rpcRequest);
         if (fn) {
-          return fn("call", [sid, "homeproxy", method, params || {}]);
+          return fn("call", ["sid", "homeproxy", method, params || {}], opts || { timeout: 30000 });
         }
+        var m = document.cookie.match(/(?:^|;\s*)Admin-Token=([^;]+)/);
+        var sid = m ? decodeURIComponent(m[1]) : "";
         return fetch("/rpc", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
