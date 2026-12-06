@@ -5,7 +5,45 @@
  */
 
 import { mkstemp } from 'fs';
-import { urldecode_params } from 'luci.http';
+
+export function urldecode(str) {
+	if (type(str) !== 'string')
+		return '';
+	str = replace(str, /\+/g, ' ');
+	return replace(str, /%([0-9A-Fa-f]{2})/g, (_, h) => chr(hex(h)));
+};
+
+export function urlencode(str) {
+	if (type(str) !== 'string')
+		return '';
+	let out = '';
+	for (let i = 0; i < length(str); i++) {
+		const c = ord(str, i);
+		if ((c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) ||
+		    c === 45 || c === 46 || c === 95 || c === 126)
+			out += substr(str, i, 1);
+		else
+			out += sprintf('%%%02X', c);
+	}
+	return out;
+};
+
+export function urldecode_params(query) {
+	const params = {};
+	if (type(query) !== 'string' || !length(query))
+		return params;
+	for (let pair in split(query, '&')) {
+		if (!length(pair))
+			continue;
+		const eq = index(pair, '=');
+		if (eq === -1) {
+			params[urldecode(pair)] = '';
+		} else {
+			params[urldecode(substr(pair, 0, eq))] = urldecode(substr(pair, eq + 1));
+		}
+	}
+	return params;
+};
 
 /* Global variables start */
 export const HP_DIR = '/etc/homeproxy';
