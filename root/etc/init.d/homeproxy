@@ -1,0 +1,289 @@
+#!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# Copyright (C) 2022-2026 ImmortalWrt.org / HomeProxy-For-Xray
+
+USE_PROCD=1
+
+START=99
+STOP=10
+
+CONF="homeproxy"
+PROG="/usr/bin/xray"
+
+HP_DIR="/etc/homeproxy"
+RESOURCES_DIR="$HP_DIR/resources"
+RUN_DIR="/var/run/homeproxy"
+LOG_PATH="$RUN_DIR/homeproxy.log"
+CAP_FILE="/etc/capabilities/homeproxy.json"
+
+# we don't know which is the default server, just take the first one
+DNSMASQ_UCI_CONFIG="$(uci -q show "dhcp.@dnsmasq[0]" | awk 'NR==1 {split($0, conf, /[.=]/); print conf[2]}')"
+if [ -f "/tmp/etc/dnsmasq.conf.$DNSMASQ_UCI_CONFIG" ]; then
+	DNSMASQ_DIR="$(awk -F '=' '/^conf-dir=/ {print $2}' "/tmp/etc/dnsmasq.conf.$DNSMASQ_UCI_CONFIG")/dnsmasq-homeproxy.d"
+else
+	DNSMASQ_DIR="/tmp/dnsmasq.d/dnsmasq-homeproxy.d"
+fi
+
+log() {
+	mkdir -p "$RUN_DIR"
+	echo -e "$(date "+%Y-%m-%d %H:%M:%S") [DAEMON] $*" >> "$LOG_PATH"
+}
+
+ensure_geodata() {
+	local res_file
+	for res_file in "geoip.dat" "geosite.dat"; do
+		if [ ! -s "$RESOURCES_DIR/$res_file" ]; then
+			if [ -s "/usr/share/xray/$res_file" ]; then
+				ln -sf "/usr/share/xray/$res_file" "$RESOURCES_DIR/$res_file"
+			else
+				log "Notice: missing $res_file; Global Mode will be enforced."
+			fi
+		elif [ ! -L "$RESOURCES_DIR/$res_file" ]; then
+			chmod a+r "$RESOURCES_DIR/$res_file" 2>/dev/null
+		fi
+	done
+}
+
+validate_client_config() {
+	local out_file="$1"
+	HP_OUTPUT_FILE="$out_file" ucode -S "$HP_DIR/scripts/generate_client.uc" 2>>"$LOG_PATH"
+	if [ ! -s "$out_file" ]; then
+		log "Error: failed to generate client configuration."
+		return 1
+	elif ! XRAY_LOCATION_ASSET="$RESOURCES_DIR" "$PROG" run -test -c "$out_file" >>"$LOG_PATH" 2>&1; then
+		log "Error: wrong client configuration detected."
+		return 1
+	fi
+	return 0
+}
+
+write_fakedns_bypass_dhcp() {
+	local fakedns_enabled="$1"
+	local bypass_conf="$DNSMASQ_DIR/bypass-dhcp.conf"
+	rm -f "$bypass_conf"
+	[ "$fakedns_enabled" = "1" ] || return 0
+
+	local direct_dns
+	direct_dns="$(uci -q get "$CONF.preset_dns_direct.server")"
+	case "$direct_dns" in
+		''|*[!0-9.]*) direct_dns="223.5.5.5" ;;
+	esac
+
+	local macs
+	macs="$(ucode -S -e '
+		import { cursor } from "uci";
+		const u = cursor(); u.load("homeproxy");
+		const out = [];
+		const push_mac = (m) => { if (m && match(m, /^[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}$/)) push(out, lc(m)); };
+		const legacy = u.get("homeproxy", "control", "lan_direct_mac_addrs");
+		if (type(legacy) === "array") for (let m in legacy) push_mac(m);
+		u.foreach("homeproxy", "lan_host", (c) => {
+			if (c.enabled === "1" && c.mode === "bypass") push_mac(trim(c.target || c.macaddr || ""));
+		});
+		print(join("\n", uniq(out)));
+	' 2>/dev/null)"
+
+	[ -n "$macs" ] || return 0
+	mkdir -p "$DNSMASQ_DIR"
+	{
+		for m in $macs; do
+			echo "dhcp-host=$m,set:hp_direct"
+		done
+		echo "dhcp-option=tag:hp_direct,6,$direct_dns"
+	} > "$bypass_conf"
+}
+
+start_service() {
+	config_load "$CONF"
+
+	local service_enabled legacy_outbound
+	config_get service_enabled "config" "enabled" ""
+	if [ -z "$service_enabled" ]; then
+		config_get legacy_outbound "routing" "default_outbound" "nil"
+		[ "$legacy_outbound" != "nil" ] && service_enabled="1" || service_enabled="0"
+	fi
+
+	if [ "$service_enabled" != "1" ]; then
+		return 1
+	fi
+
+	mkdir -p "$RUN_DIR" "$RESOURCES_DIR"
+	ensure_geodata
+
+	# Reuse pre-validated config from reload_service if available, else generate/validate atomically
+	if [ -s "$RUN_DIR/xray-c.ready.json" ]; then
+		mv -f "$RUN_DIR/xray-c.ready.json" "$RUN_DIR/xray-c.json"
+	else
+		local tmp_cfg="$RUN_DIR/xray-c.tmp.json"
+		if ! validate_client_config "$tmp_cfg"; then
+			rm -f "$tmp_cfg"
+			return 1
+		fi
+		mv -f "$tmp_cfg" "$RUN_DIR/xray-c.json"
+	fi
+	chmod 0644 "$RUN_DIR/xray-c.json"
+
+	# Auto update
+	local auto_update auto_update_time
+	config_get_bool auto_update "subscription" "auto_update" "0"
+	if [ "$auto_update" = "1" ]; then
+		config_get auto_update_time "subscription" "auto_update_time" "2"
+		sed -i "/#${CONF}_autosetup/d" "/etc/crontabs/root" 2>"/dev/null"
+		echo -e "0 $auto_update_time * * * $HP_DIR/scripts/update_crond.sh #${CONF}_autosetup" >> "/etc/crontabs/root"
+		/etc/init.d/cron restart
+	fi
+
+	# Keep dnsmasq on its normal upstream until the Xray DNS listener is healthy.
+	local ipv6_support dns_port fakedns_enabled gomemlimit auto_flush_ct
+	config_get_bool ipv6_support "config" "ipv6_support" "0"
+	config_get_bool auto_flush_ct "config" "auto_flush_conntrack" "0"
+	config_get_bool fakedns_enabled "dns" "fakedns_enabled" "0"
+	config_get gomemlimit "config" "gomemlimit" ""
+	if [ -z "$gomemlimit" ] && [ -r /proc/meminfo ]; then
+		local mem_kb
+		mem_kb=$(awk '/^MemTotal:/ {print $2; exit}' /proc/meminfo 2>/dev/null)
+		if [ -n "$mem_kb" ]; then
+			if [ "$mem_kb" -le 131072 ]; then
+				gomemlimit="48MiB"
+			elif [ "$mem_kb" -le 262144 ]; then
+				gomemlimit="96MiB"
+			fi
+		fi
+	fi
+	config_get dns_port "infra" "dns_port" "5333"
+
+	local had_stale_dns="0"
+	[ -f "$DNSMASQ_DIR/../dnsmasq-homeproxy.conf" ] && had_stale_dns="1"
+	rm -f "$DNSMASQ_DIR/../dnsmasq-homeproxy.conf" "$DNSMASQ_DIR/redirect-dns.conf" "$DNSMASQ_DIR/bypass-dhcp.conf"
+	rmdir "$DNSMASQ_DIR" 2>"/dev/null"
+	write_fakedns_bypass_dhcp "$fakedns_enabled"
+	[ "$had_stale_dns" = "1" ] && /etc/init.d/dnsmasq restart >"/dev/null" 2>&1
+
+	# Setup TProxy routing table
+	local table_mark tproxy_mark
+	config_get table_mark "infra" "table_mark" "100"
+	config_get tproxy_mark "infra" "tproxy_mark" "101"
+
+	ip rule del fwmark "$tproxy_mark" table "$table_mark" 2>"/dev/null"
+	ip rule add fwmark "$tproxy_mark" table "$table_mark"
+	ip route replace local 0.0.0.0/0 dev lo table "$table_mark"
+
+	if [ "$ipv6_support" -eq "1" ]; then
+		ip -6 rule del fwmark "$tproxy_mark" table "$table_mark" 2>"/dev/null"
+		ip -6 rule add fwmark "$tproxy_mark" table "$table_mark"
+		ip -6 route replace local ::/0 dev lo table "$table_mark"
+	fi
+
+	# Setup standalone firewall table BEFORE launching dns-guard (eliminates nftset race)
+	utpl -S "$HP_DIR/scripts/firewall_post.ut" > "$RUN_DIR/rules.nft"
+	nft -f "$RUN_DIR/rules.nft" >>"$LOG_PATH" 2>&1
+	[ "$auto_flush_ct" = "1" ] && command -v conntrack >/dev/null 2>&1 && conntrack -F >/dev/null 2>&1
+
+	echo > "$RUN_DIR/xray-c.log"
+
+	# xray (client)
+	procd_open_instance "xray-c"
+
+	procd_set_param command "$PROG"
+	procd_append_param command run -c "$RUN_DIR/xray-c.json"
+
+	procd_set_param env XRAY_LOCATION_ASSET="$RESOURCES_DIR"
+	# QUIC-GO GSO is broken on kernel 6.6 currently
+	uname -r | grep -Eq "^6\.6" && procd_append_param env QUIC_GO_DISABLE_GSO="true"
+	[ -n "$gomemlimit" ] && procd_append_param env GOMEMLIMIT="$gomemlimit"
+
+	# P1: Drop privileges to non-root 'homeproxy' user when available
+	if id -u homeproxy >/dev/null 2>&1 && [ -x "/sbin/ujail" ] && [ -f "$CAP_FILE" ]; then
+		chown homeproxy:homeproxy "$RUN_DIR/xray-c.log" 2>/dev/null
+		procd_add_jail homeproxy
+		procd_set_param capabilities "$CAP_FILE"
+		procd_set_param user homeproxy
+		procd_set_param group homeproxy
+		procd_set_param no_new_privs 1
+	fi
+
+	procd_set_param limits core="unlimited"
+	procd_set_param limits nofile="1000000 1000000"
+	procd_set_param stderr 1
+	procd_set_param respawn 3600 5 5
+
+	procd_close_instance
+
+	# Monitor the Xray DNS listener and only redirect dnsmasq while it responds.
+	procd_open_instance "dns-guard"
+	procd_set_param command /usr/bin/ucode -S "$HP_DIR/scripts/dns_guard.uc"
+	procd_set_param env HP_DNSMASQ_DIR="$DNSMASQ_DIR" HP_DNS_PORT="$dns_port" \
+		HP_FORCE_PROXY_FILE="$RUN_DIR/force_proxy_domains.txt"
+	procd_set_param stderr 1
+	procd_set_param respawn 3600 5 5
+	procd_close_instance
+
+	# log-cleaner
+	procd_open_instance "log-cleaner"
+	procd_set_param command "$HP_DIR/scripts/clean_log.sh"
+	procd_set_param respawn
+	procd_close_instance
+
+	# Prepare ruleset directory
+	[ -d "$HP_DIR/ruleset" ] || mkdir -p "$HP_DIR/ruleset"
+
+	log "Xray $("$PROG" version 2>/dev/null | awk 'NR==1 {print $2}') started."
+}
+
+stop_service() {
+	sed -i "/#${CONF}_autosetup/d" "/etc/crontabs/root" 2>"/dev/null"
+	/etc/init.d/cron restart >"/dev/null" 2>&1
+
+	config_load "$CONF"
+	local table_mark tproxy_mark
+	config_get table_mark "infra" "table_mark" "100"
+	config_get tproxy_mark "infra" "tproxy_mark" "101"
+
+	# TProxy policy routing
+	ip rule del fwmark "$tproxy_mark" table "$table_mark" 2>"/dev/null"
+	ip route del local 0.0.0.0/0 dev lo table "$table_mark" 2>"/dev/null"
+	ip -6 rule del fwmark "$tproxy_mark" table "$table_mark" 2>"/dev/null"
+	ip -6 route del local ::/0 dev lo table "$table_mark" 2>"/dev/null"
+
+	# Nftables rules: instant atomic delete of standalone table inet homeproxy
+	nft delete table inet homeproxy 2>"/dev/null"
+	rm -f "$RUN_DIR/rules.nft" "$RUN_DIR/plan.json" \
+		"$RUN_DIR/fw4_pre.nft" "$RUN_DIR/fw4_forward.nft" "$RUN_DIR/fw4_input.nft" "$RUN_DIR/fw4_post.nft"
+
+	# Remove DNS hijack
+	rm -rf "$DNSMASQ_DIR/../dnsmasq-homeproxy.conf" "$DNSMASQ_DIR"
+	/etc/init.d/dnsmasq restart >"/dev/null" 2>&1
+
+	rm -f "$RUN_DIR/xray-c.json" "$RUN_DIR/xray-c.tmp.json" "$RUN_DIR/xray-c.probe.json" "$RUN_DIR/xray-c.log" \
+		"$RUN_DIR/force_proxy_domains.txt"
+
+	log "Service stopped."
+}
+
+reload_service() {
+	config_load "$CONF"
+	local service_enabled
+	config_get service_enabled "config" "enabled" "0"
+
+	if [ "$service_enabled" = "1" ]; then
+		mkdir -p "$RUN_DIR" "$RESOURCES_DIR"
+		ensure_geodata
+		local probe_cfg="$RUN_DIR/xray-c.probe.json"
+		if ! validate_client_config "$probe_cfg"; then
+			rm -f "$probe_cfg"
+			log "Reload aborted (circuit breaker): keeping existing running service intact."
+			return 1
+		fi
+		mv -f "$probe_cfg" "$RUN_DIR/xray-c.ready.json"
+	fi
+
+	log "Reloading service..."
+	stop
+	start
+}
+
+service_triggers() {
+	procd_add_reload_trigger "$CONF"
+	procd_add_interface_trigger "interface.*.up" wan /usr/bin/ucode -S "$HP_DIR/scripts/wan_check.uc"
+}

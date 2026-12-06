@@ -1,0 +1,16 @@
+#!/bin/sh
+
+[ -f "/www/luci-static/resources/icons/loading.gif" ] && \
+	sed -i "s,/loading.svg,/loading.gif,g" "/www/luci-static/resources/view/homeproxy/home.js"
+
+# Clean up legacy fw4 include entries (v2.5.0+ uses standalone table inet homeproxy)
+uci -q batch <<-EOF >"/dev/null"
+	delete firewall.homeproxy_pre
+	delete firewall.homeproxy_forward
+	delete firewall.homeproxy_table_pre
+	delete firewall.homeproxy_input
+	delete firewall.homeproxy_post
+	commit firewall
+EOF
+
+exit 0

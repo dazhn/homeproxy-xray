@@ -1,0 +1,1426 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: zh_Hans\n"
+
+msgid "%s nodes removed"
+msgstr "移除了 %s 个节点"
+
+msgid "-- Custom / Select Region --"
+msgstr "-- 自定义 / 请选择地区 --"
+
+msgid "-- None / Configure later --"
+msgstr "-- 暂不选择 / 稍后配置 --"
+
+msgid "-- Select proxy node --"
+msgstr "-- 选择代理节点 --"
+
+msgid "/etc/homeproxy/certs/..., /etc/acme/..., /etc/ssl/..."
+msgstr "/etc/homeproxy/certs/...，/etc/acme/...，/etc/ssl/..."
+
+msgid "Access Control"
+msgstr "访问控制"
+
+msgid "Activate"
+msgstr "设为当前"
+
+msgid "Active Node"
+msgstr "当前节点"
+
+msgid "Active: %s · %d NFT + %d Xray rules · %s · Fallback DNS: %s (%s)"
+msgstr "当前：%s · %d 条内核 NFT + %d 条 Xray 规则 · %s · 兜底 DNS：%s (%s)"
+
+msgid "AdGuard DoH (https://94.140.14.14/dns-query · Overseas / ECS)"
+msgstr "AdGuard DoH（https://94.140.14.14/dns-query · 境外 / ECS）"
+
+msgid "AdGuard DoH (https://94.140.14.14/dns-query)"
+msgstr "AdGuard DoH（https://94.140.14.14/dns-query）"
+
+msgid "Add"
+msgstr "添加"
+
+msgid "Add a device rule"
+msgstr "添加设备规则"
+
+msgid "Add a node"
+msgstr "新增节点"
+
+msgid "Add a routing rule"
+msgstr "新增分流规则"
+
+msgid "Address"
+msgstr "地址"
+
+msgid "Advanced Settings"
+msgstr "高级设置"
+
+msgid "Aliyun DNS UDP (223.5.5.5 · Domestic / ECS)"
+msgstr "阿里 DNS UDP（223.5.5.5 · 境内 / ECS）"
+
+msgid "Aliyun DNS UDP (223.5.5.5 · ECS)"
+msgstr "阿里 DNS UDP (223.5.5.5 · ECS)"
+
+msgid "Aliyun DoH (https://223.5.5.5/dns-query · Domestic / ECS)"
+msgstr "阿里 DoH（https://223.5.5.5/dns-query · 境内 / ECS）"
+
+msgid "Aliyun DoH (https://223.5.5.5/dns-query · ECS)"
+msgstr "阿里 DoH（https://223.5.5.5/dns-query · ECS）"
+
+msgid "All (default)"
+msgstr "全部流量 (兜底)"
+
+msgid "All non-LAN traffic is forwarded to the proxy server (config locked)."
+msgstr "除内网地址外，其余全部流量直发代理服务器（内置只读配置，不可更改）。"
+
+msgid "Allowed payload size appended as <code>?ed=</code> in Xray."
+msgstr "附加在 Xray 路径中的 <code>?ed=</code> 早期数据大小。"
+
+msgid "Alternative domain name to verify the server certificate against."
+msgstr "用于校验服务端证书的备用域名。"
+
+msgid "An error occurred during updating subscriptions: %s"
+msgstr "更新订阅时发生错误：%s"
+
+msgid "Anti-pollution DNS fallback"
+msgstr "防污染回落"
+
+msgid "Apply"
+msgstr "应用"
+
+msgid "Attached to Direct DNS and Fallback DNS (Proxy DNS never sends ECS). Leave empty for auto WAN IPv4, enter a local ISP public IP behind NAT/CGNAT, or type \"off\" to disable."
+msgstr "附加到直连 DNS 与兜底 DNS（代理 DNS 永不发送）。留空自动检测 WAN 公网 IPv4；二级路由/大内网可填同省运营商公网 IP；填 off 关闭。"
+
+msgid "Auto"
+msgstr "自动"
+
+msgid "Auto (Follow Fallback DNS)"
+msgstr "自动（跟随兜底 DNS）"
+
+msgid "Auto (Follow Outbound)"
+msgstr "跟随出站"
+
+msgid "Auto (Use ISP WAN DNS)"
+msgstr "自动（使用运营商 WAN DNS）"
+
+msgid "Auto (WAN IPv4)"
+msgstr "自动（WAN IPv4）"
+
+msgid "Auto Flush Conntrack on Reload"
+msgstr "重载时自动清理连接跟踪"
+
+msgid "Auto update"
+msgstr "自动更新"
+
+msgid "Auto update subscriptions and geodata."
+msgstr "自动更新订阅和地理数据。"
+
+msgid "BaiDu"
+msgstr "百度"
+
+msgid "Baidu DNS UDP (180.76.76.76 · ECS)"
+msgstr "百度 DNS UDP (180.76.76.76 · ECS)"
+
+msgid "Bind DHCP"
+msgstr "绑定 DHCP"
+
+msgid "Bind interface"
+msgstr "绑定接口"
+
+msgid "BitTorrent"
+msgstr "BitTorrent"
+
+msgid "Blacklist mode"
+msgstr "黑名单模式"
+
+msgid "Block Ads"
+msgstr "拦截广告"
+
+msgid "Block Browser/iCloud Canary"
+msgstr "阻断浏览器/iCloud 探测"
+
+msgid "Block DoT/DoQ (853)"
+msgstr "阻断 DoT/DoQ (853)"
+
+msgid "Block Local DoH (443)"
+msgstr "阻断境内 DoH (443)"
+
+msgid "Block QUIC (UDP 443)"
+msgstr "拦截 QUIC (UDP 443)"
+
+msgid "Both"
+msgstr "全部"
+
+msgid "Bound"
+msgstr "已绑定"
+
+msgid "CIDR pool for FakeDNS IPv4 addresses."
+msgstr "FakeDNS 分配虚拟 IPv4 地址的 CIDR 网段（默认 198.18.0.0/15）。"
+
+msgid "CIDR pool for FakeDNS IPv6 addresses."
+msgstr "FakeDNS 分配虚拟 IPv6 地址的 CIDR 网段（默认 fc00::/18）。"
+
+msgid "Cancel"
+msgstr "取消"
+
+msgid "Catch-all DNS for unmatched domains (carries ECS). Setting an overseas DNS (e.g. Google DoH / Quad9 ECS) acts as Whitelist mode (unmatched → Proxy); setting a domestic or ISP WAN DNS acts as Blacklist mode (unmatched → Direct)."
+msgstr "未匹配任何规则的域名均由此 DNS 查询（带 ECS）。填入境外 DNS（如 Google DoH / Quad9 ECS）自动等效白名单模式（未匹配走代理）；填入境内或运营商 DNS 自动等效黑名单模式（未匹配走直连）。"
+
+msgid "Chain Proxy (Dialer Proxy)"
+msgstr "前置链式代理 (Dialer Proxy)"
+
+msgid "Cipher suites"
+msgstr "密码套件"
+
+msgid "Clean log"
+msgstr "清空日志"
+
+msgid "Click to refresh proxy exit IP"
+msgstr "点击刷新当前代理出口 IP 与归属地"
+
+msgid "Client Subnet (ECS)"
+msgstr "客户端子网（ECS）"
+
+msgid "Close"
+msgstr "关闭"
+
+msgid "Cloudflare DoH (https://1.1.1.1/dns-query)"
+msgstr "Cloudflare DoH (https://1.1.1.1/dns-query)"
+
+msgid "Cloudflare UDP (1.1.1.1)"
+msgstr "Cloudflare UDP（1.1.1.1）"
+
+msgid "Collecting data..."
+msgstr "正在收集数据中..."
+
+msgid "Conntrack table flushed."
+msgstr "已清理内核连接跟踪表。"
+
+msgid "Controls whether devices below act as exceptions to proxy-all or as a whitelist of proxied devices."
+msgstr "决定下方设备列表作为“全屋代理的例外”还是“仅代理的白名单”，一般保持默认即可。"
+
+msgid "Copied!"
+msgstr "已复制"
+
+msgid "Copy Link"
+msgstr "复制链接"
+
+msgid "Current"
+msgstr "当前使用"
+
+msgid "Custom"
+msgstr "自定义"
+
+msgid "Custom Domains"
+msgstr "自定义域名"
+
+msgid "Custom Rule Subscription (URL)"
+msgstr "自定义规则订阅（URL）"
+
+msgid "Custom domains handled by FakeDNS (e.g. <code>example.com</code>, <code>full:a.example.com</code>, <code>keyword:foo</code>, <code>regexp:...</code>)."
+msgstr "由 FakeDNS 接管的自定义域名（如 <code>example.com</code>、<code>full:a.example.com</code>、<code>keyword:foo</code>、<code>regexp:...</code>）。"
+
+msgid "DNS"
+msgstr "DNS"
+
+msgid "DNS & Transparent Proxy"
+msgstr "DNS 与透明代理"
+
+msgid "DNS Query Strategy"
+msgstr "DNS 解析策略"
+
+msgid "DNS Redirect"
+msgstr "DNS 重定向"
+
+msgid "DNS Settings"
+msgstr "DNS 设置"
+
+msgid "DNS for direct domains and node hostnames. Carries ECS when enabled; leave empty to use the ISP WAN DNS automatically."
+msgstr "用于直连域名与节点域名解析，开启 ECS 时自动携带；留空则自动使用路由器 WAN 口运营商 DNS。"
+
+msgid "DNS for explicit proxy rules. Always routed through proxy with ECS strictly disabled to protect your real IP."
+msgstr "用于显式代理规则的域名解析，强制走代理出站且写死不带 ECS 参数，防止泄露真实公网 IP。"
+
+msgid "DNS resolver for domains matched by this Xray rule. Direct DNS and Fallback DNS carry ECS; Proxy DNS strictly never sends ECS."
+msgstr "该 Xray 规则命中域名时使用的 DNS 服务器。直连 DNS 与兜底 DNS 携带 ECS；代理 DNS 严格不发送 ECS。"
+
+msgid "DNS-Guard OK"
+msgstr "DNS 守护正常"
+
+msgid "DNSPod DoH (https://1.12.12.12/dns-query · Domestic / ECS)"
+msgstr "腾讯 DNSPod DoH（https://1.12.12.12/dns-query · 境内 / ECS）"
+
+msgid "DNSPod DoH (https://1.12.12.12/dns-query · ECS)"
+msgstr "腾讯 DNSPod DoH（https://1.12.12.12/dns-query · ECS）"
+
+msgid "DNSPod UDP (119.29.29.29 · Domestic / ECS)"
+msgstr "腾讯 DNSPod UDP（119.29.29.29 · 境内 / ECS）"
+
+msgid "DNSPod UDP (119.29.29.29 · ECS)"
+msgstr "腾讯 DNSPod UDP (119.29.29.29 · ECS)"
+
+msgid "Debug"
+msgstr "调试"
+
+msgid "Dedicated Outbound"
+msgstr "专属出站节点"
+
+msgid "Dedicated Proxy Node"
+msgstr "专属代理节点"
+
+msgid "Default"
+msgstr "默认"
+
+msgid "Default (Follow Routing Rules)"
+msgstr "默认（按路由规则分流）"
+
+msgid "Default LAN policy"
+msgstr "局域网默认策略"
+
+msgid "Default Nodes"
+msgstr "默认节点"
+
+msgid "Default packet encoding"
+msgstr "默认包封装格式"
+
+msgid "Device Name"
+msgstr "设备名称"
+
+msgid "Device rule"
+msgstr "设备规则"
+
+msgid "Direct"
+msgstr "直连"
+
+msgid "Direct (Bypass Proxy)"
+msgstr "直连（绕过代理）"
+
+msgid "Direct DNS"
+msgstr "直连 DNS"
+
+msgid "Direct DNS (with ECS)"
+msgstr "直连 DNS（带 ECS）"
+
+msgid "Direct DNS Resolution"
+msgstr "直连 DNS 解析"
+
+msgid "Direct Domains"
+msgstr "境内域名"
+
+msgid "Direct IPs"
+msgstr "境内 IP"
+
+msgid "Disable"
+msgstr "禁用"
+
+msgid "Disable on bypass-router setups if you only want to proxy LAN clients."
+msgstr "旁路由场景或仅需代理局域网设备时可关闭。"
+
+msgid "Disabled (Primary node only)"
+msgstr "禁用（仅主节点）"
+
+msgid "Download GeoIP first to enable Region Settings"
+msgstr "只有下载了 GeoIP 才能启用地区设置"
+
+msgid "Drop/keep nodes that contain the specific keywords. <a target=\"_blank\" href=\"https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Regular_Expressions\">Regex</a> is supported."
+msgstr "丢弃/保留 包含指定关键词的节点。支持<a target=\"_blank\" href=\"https://developer.mozilla.org/zh-CN/docs/Web/JavaScript/Guide/Regular_Expressions\">正则表达式</a>。"
+
+msgid "Drop/keep specific nodes from subscriptions."
+msgstr "从订阅中 丢弃/保留 指定节点"
+
+msgid "ECH (Encrypted Client Hello) is a TLS extension that allows a client to encrypt the first part of its ClientHello message."
+msgstr "ECH（Encrypted Client Hello）是一个 TLS 扩展，它允许客户端加密其 ClientHello 信息的第一部分。"
+
+msgid "ECH config list"
+msgstr "ECH 配置列表"
+
+msgid "Early data"
+msgstr "前置数据"
+
+msgid "Enable"
+msgstr "启用"
+
+msgid "Enable ECH"
+msgstr "启用 ECH"
+
+msgid "Enable Static Hosts"
+msgstr "启用静态 Hosts"
+
+msgid "Enable the SUoT protocol for Shadowsocks. Conflict with multiplex."
+msgstr "为 Shadowsocks 启用 SUoT (UDP over TCP) 协议，与多路复用冲突。"
+
+msgid "Enable transparent proxy"
+msgstr "启用透明代理服务"
+
+msgid "Encrypt method"
+msgstr "加密方式"
+
+msgid "Engine"
+msgstr "执行引擎"
+
+msgid "Error"
+msgstr "错误"
+
+msgid "Exit IP"
+msgstr "代理出口"
+
+msgid "Expected GeoIP (Fallback)"
+msgstr "期望 GeoIP（防污染回落）"
+
+msgid "Expecting: %s"
+msgstr "请输入：%s"
+
+msgid "Expecting: empty (ISP WAN DNS) or valid DNS server (IP, IP:port, tcp://, https://)"
+msgstr "期望值：留空（使用运营商 WAN DNS）或有效的 DNS 服务器（IP、IP:端口、tcp://、https://）"
+
+msgid "Expecting: empty (auto), \"off\", or valid IPv4/IPv6 address"
+msgstr "请留空（自动）、输入 off，或填写有效的 IPv4/IPv6 地址"
+
+msgid "Expecting: empty or valid DNS server (IP, IP:port, tcp://, https://)"
+msgstr "期望值：留空或有效的 DNS 服务器（IP、IP:端口、tcp://、https://）"
+
+msgid "Expecting: valid DNS server (IP, IP:port, tcp://, or https://)"
+msgstr "请输入合法的 DNS 地址（IP、IP:端口、tcp:// 或 https://）"
+
+msgid "Expecting: valid MAC or IP/CIDR"
+msgstr "请输入有效的 MAC 地址或 IP / CIDR"
+
+msgid "Expecting: valid http:// or https:// URL"
+msgstr "请输入有效的 http:// 或 https:// 链接"
+
+msgid "Expecting: valid port or range (e.g. 443 or 8000-9000)"
+msgstr "请输入合法端口或范围（例如 443 或 8000-9000）"
+
+msgid "Failed"
+msgstr "失败"
+
+msgid "Failed to flush conntrack: %s"
+msgstr "清空连接跟踪表失败：%s"
+
+msgid "Failed to load preset parameters."
+msgstr "加载预设参数失败。"
+
+msgid "Failed to switch active node."
+msgstr "切换当前节点失败。"
+
+msgid "Failed to switch mode."
+msgstr "切换模式失败。"
+
+msgid "Failed to upload %s, error: %s."
+msgstr "上传 %s 失败，错误：%s。"
+
+msgid "FakeDNS"
+msgstr "FakeDNS"
+
+msgid "FakeDNS Custom Domains"
+msgstr "FakeDNS 自定义域名"
+
+msgid "FakeDNS GeoSite"
+msgstr "FakeDNS GeoSite 分类"
+
+msgid "Fallback"
+msgstr "防污染回落"
+
+msgid "Fallback DNS"
+msgstr "兜底 DNS"
+
+msgid "Fallback DNS (ECS)"
+msgstr "兜底 DNS (ECS)"
+
+msgid "Fallback DNS (with ECS)"
+msgstr "兜底 DNS（带 ECS）"
+
+msgid "Fallback DNS Server (with ECS)"
+msgstr "兜底 DNS 服务器（带 ECS）"
+
+msgid "Filter keywords"
+msgstr "过滤关键词"
+
+msgid "Filter nodes"
+msgstr "过滤节点"
+
+msgid "Filter nodes by name / address..."
+msgstr "按名称或地址筛选节点..."
+
+msgid "Flow"
+msgstr "流控"
+
+msgid "Flush CT"
+msgstr "清理连接"
+
+msgid "Flush kernel conntrack table so existing connections immediately follow updated rules"
+msgstr "清空内核连接跟踪表，使现有连接立即按最新规则重新路由"
+
+msgid "Force IPv4 on proxy DNS while keeping dual-stack on direct DNS (for IPv4-only proxy nodes)."
+msgstr "仅代理 DNS 强制返回 IPv4，直连 DNS 保持双栈（适合不支持 IPv6 出口的代理节点）。"
+
+msgid "Force outbound traffic through a specific WAN interface (for multi-WAN). Leave empty for auto."
+msgstr "强制指定 Xray 出站走某个 WAN 口（多宽带/双拨场景）。单宽带留空自动选择。"
+
+msgid "Forced Global (No GeoData)"
+msgstr "强制全局（缺少规则库）"
+
+msgid "Fragment interval (ms)"
+msgstr "分片间隔 (ms)"
+
+msgid "Fragment length"
+msgstr "分片长度"
+
+msgid "Fragment packets"
+msgstr "分片数据包"
+
+msgid "Gemini"
+msgstr "Gemini"
+
+msgid "Geo"
+msgstr "Geo 归属"
+
+msgid "GeoData ready — automatically switched to region: %s"
+msgstr "GeoData 已就绪，已自动切换至地区：%s"
+
+msgid "GeoIP"
+msgstr "GeoIP 地址集"
+
+msgid "GeoIP country tags accepted from Direct DNS (e.g. cn, ir, ru, tr, tm, id, vn). Defaults to cn if left empty."
+msgstr "直连 DNS 允许返回的国家 GeoIP 标签（如 cn、ir、ru、tr、tm、id、vn），留空默认 cn。"
+
+msgid "GeoIP or GeoSite files are missing, so immutable Global Mode is enforced and routing & DNS settings cannot be saved. Update GeoIP & GeoSite on the Home page to unlock Proxy Mode."
+msgstr "缺少 GeoIP 或 GeoSite 规则文件，当前已强制运行不可修改的全局模式（配置不可保存）。请先在首页更新 GeoIP 与 GeoSite 后解锁代理模式。"
+
+msgid "GeoIP/GeoSite missing — Global Mode is enforced. Update GeoIP & GeoSite below to unlock Proxy Mode."
+msgstr "缺少 GeoIP/GeoSite 规则文件——已强制启用全局模式。请在下方更新 GeoIP 与 GeoSite 后解锁代理模式。"
+
+msgid "GeoSite"
+msgstr "GeoSite 域名集"
+
+msgid "Global"
+msgstr "全局"
+
+msgid "Global Mode"
+msgstr "全局模式"
+
+msgid "Global Mode is active: all non-LAN traffic and DNS queries use an immutable built-in configuration. Switch to Proxy Mode or select a region on the Home page to inspect and edit routing rules."
+msgstr "全局模式已启用：所有非局域网流量与 DNS 查询均使用内置不可变配置。请在首页切换为代理模式或选择地区预设以查看和编辑分流规则。"
+
+msgid "Global Proxy (Skip Direct Rules)"
+msgstr "全局代理（跳过直连规则）"
+
+msgid "Google"
+msgstr "谷歌"
+
+msgid "Google DoH (https://8.8.8.8/dns-query · Overseas / ECS)"
+msgstr "Google DoH（https://8.8.8.8/dns-query · 境外 / ECS）"
+
+msgid "Google DoH (https://8.8.8.8/dns-query)"
+msgstr "Google DoH (https://8.8.8.8/dns-query)"
+
+msgid "Google UDP (8.8.8.8)"
+msgstr "Google UDP（8.8.8.8）"
+
+msgid "HTTP"
+msgstr "HTTP"
+
+msgid "HTTPUpgrade"
+msgstr "HTTPUpgrade"
+
+msgid "Home"
+msgstr "首页"
+
+msgid "HomeProxy"
+msgstr "HomeProxy"
+
+msgid "HomeProxy log"
+msgstr "HomeProxy 日志"
+
+msgid "Hop interval"
+msgstr "跳跃间隔"
+
+msgid "Hopping port"
+msgstr "跳跃端口"
+
+msgid "Host"
+msgstr "主机名"
+
+msgid "Hysteria2"
+msgstr "Hysteria2"
+
+msgid "IPv4 Pool"
+msgstr "IPv4 地址池"
+
+msgid "IPv4 only"
+msgstr "仅 IPv4"
+
+msgid "IPv6 Pool"
+msgstr "IPv6 地址池"
+
+msgid "IPv6 only"
+msgstr "仅 IPv6"
+
+msgid "IPv6 support"
+msgstr "IPv6 支持"
+
+msgid "ISP WAN DNS"
+msgstr "运营商 WAN DNS"
+
+msgid "ISP WAN DNS (Domestic / Direct)"
+msgstr "运营商 WAN DNS（境内 / 直连）"
+
+msgid "ISP WAN DNS (ECS)"
+msgstr "运营商 WAN DNS (ECS)"
+
+msgid "ISP WAN DNS (with ECS)"
+msgstr "运营商 WAN DNS（带 ECS）"
+
+msgid "Idle timeout"
+msgstr "空闲超时"
+
+msgid "If enabled, the client transport sends keepalive pings even with no active connections."
+msgstr "如果启用，客户端传输即使没有活动连接也会发送 keepalive ping。"
+
+msgid "Import"
+msgstr "导入"
+
+msgid "Import share links"
+msgstr "导入分享链接"
+
+msgid "In seconds."
+msgstr "单位：秒。"
+
+msgid "In seconds. Disabled by default."
+msgstr "单位：秒。默认禁用。"
+
+msgid "Info"
+msgstr "信息"
+
+msgid "Interfaces & Default Policy"
+msgstr "接口与默认策略"
+
+msgid "LAN & Private"
+msgstr "局域网与私有地址"
+
+msgid "LAN Device Control"
+msgstr "局域网设备控制"
+
+msgid "LAN interfaces to intercept (e.g. select br-lan only to exclude guest Wi-Fi). Leave empty for all."
+msgstr "只接管选中的内网接口（如只选 br-lan 可排除访客 Wi-Fi）。普通单网段留空即可。"
+
+msgid "Label"
+msgstr "标签"
+
+msgid "Latency Test"
+msgstr "节点延迟"
+
+msgid "Least Ping (Auto fastest)"
+msgstr "最低延迟优先"
+
+msgid "Link is too long for QR code; please copy below."
+msgstr "链接过长无法生成二维码，请直接复制下方链接。"
+
+msgid "List of IP (v4 or v6) addresses prefixes to be assigned to the interface."
+msgstr "分配给接口的 IP（v4 或 v6）地址前缀列表。"
+
+msgid "List of supported application level protocols, in order of preference."
+msgstr "支持的应用层协议协商列表，按顺序排列。"
+
+msgid "Listen interfaces"
+msgstr "监听接口"
+
+msgid "Load & Apply Now"
+msgstr "载入并立即应用"
+
+msgid "Load Parameters Only"
+msgstr "仅载入参数"
+
+msgid "Load balancing"
+msgstr "负载均衡"
+
+msgid "Load preset"
+msgstr "加载预设"
+
+msgid "Loading this preset will populate visible parameters in Routing Settings, Routing Nodes (Main), Routing Rules, DNS Settings, DNS Servers, and DNS Rules so every option can be freely edited."
+msgstr "载入此预设将把透明规则与参数写入「路由设置」、「分流节点 (主节点)」、「分流规则」、「DNS 设置」、「DNS 服务器」与「DNS 规则」标签页，后续所有参数均可自由调整保存。"
+
+msgid "Local .dat Tags"
+msgstr "本地 .dat 标签"
+
+msgid "Local Rule File"
+msgstr "本地规则文件"
+
+msgid "Local address"
+msgstr "本地地址"
+
+msgid "Log file does not exist."
+msgstr "日志文件不存在。"
+
+msgid "Log is empty."
+msgstr "日志为空。"
+
+msgid "Lookup"
+msgstr "查询"
+
+msgid "Lookup failed"
+msgstr "查询失败"
+
+msgid "Low RAM (%d MB): recommend setting GOMEMLIMIT (e.g. 48MiB) in Routing → Advanced."
+msgstr "低内存设备（%d MB）：建议在「路由设置 → 高级设置」中配置 GOMEMLIMIT（例如 48MiB）。"
+
+msgid "MAC / IP"
+msgstr "MAC / IP"
+
+msgid "MTU"
+msgstr "MTU"
+
+msgid "Main Proxy"
+msgstr "主代理出站"
+
+msgid "Match"
+msgstr "匹配条件"
+
+msgid "Match destination IPv4/IPv6 addresses or CIDR subnets (e.g. 1.1.1.1, 149.154.160.0/20)."
+msgstr "匹配目标 IPv4/IPv6 地址或 CIDR 网段（例如 1.1.1.1、149.154.160.0/20）。"
+
+msgid "Match destination port or range (e.g. 443, 80, 0-65535)."
+msgstr "匹配目标端口或端口范围（例如 443、80、0-65535）。"
+
+msgid "Matched rules"
+msgstr "命中规则"
+
+msgid "Max download speed"
+msgstr "最大下载速度"
+
+msgid "Max download speed in Mbps."
+msgstr "最大下载速度（Mbps）。"
+
+msgid "Max upload speed"
+msgstr "最大上传速度"
+
+msgid "Max upload speed in Mbps."
+msgstr "最大上传速度（Mbps）。"
+
+msgid "Maximum TLS version"
+msgstr "最大 TLS 版本"
+
+msgid "Maximum cached fake IP mappings (1 - 65535)."
+msgstr "单个地址池最多缓存的虚拟 IP 映射条数（1 - 65535）。"
+
+msgid "Migrated Direct Domains"
+msgstr "迁移-直连域名"
+
+msgid "Migrated Proxy Domains"
+msgstr "迁移-代理域名"
+
+msgid "Minimum TLS version"
+msgstr "最低 TLS 版本"
+
+msgid "Missing GeoIP/GeoSite files; update resources below first."
+msgstr "缺少 GeoIP/GeoSite 文件，请先在下方更新资源规则库。"
+
+msgid "MultiPath TCP"
+msgstr "多路径 TCP（MPTCP）"
+
+msgid "Multiplex"
+msgstr "多路复用"
+
+msgid "Mux concurrency"
+msgstr "Mux 并发数"
+
+msgid "NFT (Kernel)"
+msgstr "NFT 分流"
+
+msgid "NFT handles IP/GeoIP, TCP/UDP protocol, and destination ports in kernel nftables with lowest overhead; Xray handles domains, GeoSite, DNS, and application protocols."
+msgstr "NFT 在内核 nftables 中处理 IP/GeoIP、TCP/UDP 协议与目标端口，开销最低；Xray 负责域名、GeoSite、DNS 与应用层协议。"
+
+msgid "NOT RUNNING"
+msgstr "未运行"
+
+msgid "NOTE: Save current settings before updating subscriptions."
+msgstr "注意：更新订阅前先保存当前配置。"
+
+msgid "Network"
+msgstr "网络"
+
+msgid "No custom rule subscription URLs configured."
+msgstr "当前没有配置自定义规则订阅链接。"
+
+msgid "No explicit rule matched (falls through to final rule)"
+msgstr "未命中显式规则（将走兜底规则）"
+
+msgid "No subscription available"
+msgstr "无可用订阅"
+
+msgid "No subscription node"
+msgstr "无订阅节点"
+
+msgid "No valid share link found."
+msgstr "找不到有效分享链接。"
+
+msgid "Node"
+msgstr "节点"
+
+msgid "Nodes & Subscriptions"
+msgstr "节点与订阅"
+
+msgid "None"
+msgstr "无"
+
+msgid "None (Direct to WAN)"
+msgstr "无（直接出公网）"
+
+msgid "Obfuscate password"
+msgstr "混淆密码"
+
+msgid "Obfuscate type"
+msgstr "混淆类型"
+
+msgid "One entry per line: <code>domain ip1 [ip2 ...]</code> (e.g. <code>nas.home 192.168.8.10</code> or <code>domain:ads.example.com #3</code>). Lines starting with <code>#</code> are ignored."
+msgstr "每行一条：<code>域名 IP1 [IP2 ...]</code>（例如 <code>nas.home 192.168.8.10</code> 或 <code>domain:ads.example.com #3</code>），<code>#</code> 开头的行会被忽略。"
+
+msgid "Optional XHTTP <code>extra</code> object in JSON format."
+msgstr "可选的 JSON 格式 XHTTP <code>extra</code> 扩展参数。"
+
+msgid "Optional local plain-text rule file (<code>.list</code>/<code>.txt</code>) or GeoData file (<code>.dat</code>)."
+msgstr "可选本地纯文本规则文件（<code>.list</code> / <code>.txt</code>）或 GeoData 文件（<code>.dat</code>）。"
+
+msgid "Optional upstream transit node for multi-hop chaining. Cycles are automatically rejected."
+msgstr "可选的前置中转节点，用于多级链式代理（自动检测并拦截循环依赖）。"
+
+msgid "Packet encoding"
+msgstr "数据包编码"
+
+msgid "Password"
+msgstr "密码"
+
+msgid "Path"
+msgstr "路径"
+
+msgid "Peer public key"
+msgstr "对端公钥"
+
+msgid "Persistent keepalive interval"
+msgstr "持久 keepalive 间隔"
+
+msgid "Ping timeout"
+msgstr "Ping 超时"
+
+msgid "Pinned Peer Cert SHA256"
+msgstr "固定证书指纹 (SHA256)"
+
+msgid "Please select a region first."
+msgstr "请先选择一个地区。"
+
+msgid "Policy"
+msgstr "策略"
+
+msgid "Policy / Outbound"
+msgstr "策略 / 出站"
+
+msgid "Pool Size"
+msgstr "地址池大小"
+
+msgid "Port"
+msgstr "端口"
+
+msgid "Port hopping interval in seconds."
+msgstr "端口跳跃间隔（单位：秒）。"
+
+msgid "Pre-shared key"
+msgstr "预共享密钥"
+
+msgid "Prefer IPv4"
+msgstr "优先 IPv4"
+
+msgid "Prefer IPv6"
+msgstr "优先 IPv6"
+
+msgid "Primary proxy node"
+msgstr "主代理节点"
+
+msgid "Private key"
+msgstr "私钥"
+
+msgid "Probe URL"
+msgstr "测速探测 URL"
+
+msgid "Probe interval (s)"
+msgstr "测速间隔（秒）"
+
+msgid "Proxy"
+msgstr "代理"
+
+msgid "Proxy DNS (No ECS)"
+msgstr "代理 DNS（不带 ECS）"
+
+msgid "Proxy DNS IPs"
+msgstr "境外 DNS IP"
+
+msgid "Proxy DNS IPv4 Only (UseIPv4)"
+msgstr "代理 DNS 仅用 IPv4 (UseIPv4)"
+
+msgid "Proxy DNS Resolution"
+msgstr "代理 DNS 解析"
+
+msgid "Proxy Domains"
+msgstr "境外域名"
+
+msgid "Proxy IPs"
+msgstr "境外 IP"
+
+msgid "Proxy Mode"
+msgstr "代理模式"
+
+msgid "Proxy Mode (GeoData required)"
+msgstr "代理模式（需先下载规则库）"
+
+msgid "Proxy Router Local Traffic (OUTPUT)"
+msgstr "代理路由器本机流量（OUTPUT 链）"
+
+msgid "Proxy Status"
+msgstr "代理状态"
+
+msgid "Proxy all devices (apply exceptions below)"
+msgstr "代理全部设备（按下方设备表排除或特例）"
+
+msgid "Proxy all except listed (legacy)"
+msgstr "除旧版排除列表外全部代理（兼容）"
+
+msgid "Proxy nodes"
+msgstr "代理节点"
+
+msgid "Proxy only devices listed below"
+msgstr "仅代理下方列出的设备"
+
+msgid "QR"
+msgstr "二维码"
+
+msgid "QR Code"
+msgstr "二维码"
+
+msgid "QR Code / Share Link"
+msgstr "二维码 / 分享链接"
+
+msgid "QUIC"
+msgstr "QUIC"
+
+msgid "Quad9 DoH (https://9.9.9.9/dns-query)"
+msgstr "Quad9 DoH（https://9.9.9.9/dns-query）"
+
+msgid "Quad9 ECS DoH (https://9.9.9.11/dns-query · Overseas / ECS)"
+msgstr "Quad9 ECS DoH（https://9.9.9.11/dns-query · 境外 / ECS）"
+
+msgid "Quad9 UDP (9.9.9.9)"
+msgstr "Quad9 UDP（9.9.9.9）"
+
+msgid "Querying..."
+msgstr "查询中..."
+
+msgid "RAW (TCP)"
+msgstr "RAW (TCP)"
+
+msgid "REALITY"
+msgstr "REALITY"
+
+msgid "REALITY public key"
+msgstr "REALITY 公钥"
+
+msgid "REALITY short ID"
+msgstr "REALITY 标识符"
+
+msgid "RUNNING"
+msgstr "运行中"
+
+msgid "Random"
+msgstr "随机均衡"
+
+msgid "Redirect LAN TCP & UDP port 53 DNS queries to the router DNS server via firewall."
+msgstr "将局域网 TCP/UDP 53 端口的 DNS 查询重定向至路由器统一解析。"
+
+msgid "Refresh every %s seconds."
+msgstr "每 %s 秒刷新。"
+
+msgid "Region Settings"
+msgstr "地区设置"
+
+msgid "Reject"
+msgstr "拒绝"
+
+msgid "Reject (Block WAN)"
+msgstr "拒绝（禁止访问外网）"
+
+msgid "Reject (Block)"
+msgstr "拒绝（阻断）"
+
+msgid "Reject DNS (NXDOMAIN)"
+msgstr "拦截 DNS"
+
+msgid "Reload"
+msgstr "重启"
+
+msgid "Remote plain-text domain/IP list URLs (one entry per line, supports <code>domain:</code>, <code>full:</code>, <code>keyword:</code>, <code>regexp:</code>, or CIDR). Click \"Update Rule Subscriptions\" above to fetch/refresh."
+msgstr "远程纯文本域名/IP 规则订阅链接（每行一条，支持 <code>domain:</code>、<code>full:</code>、<code>keyword:</code>、<code>regexp:</code> 或 CIDR）。配置后点击上方“更新规则订阅”按钮即可拉取刷新。"
+
+msgid "Remove %s nodes"
+msgstr "移除 %s 个节点"
+
+msgid "Remove all nodes from subscriptions"
+msgstr "移除所有订阅节点"
+
+msgid "Replaces removed allowInsecure in Xray 26.x for self-signed server certificates."
+msgstr "替代 Xray 26.x 中已移除的 allowInsecure，用于校验自签名服务端证书。"
+
+msgid "Reserved field bytes"
+msgstr "保留字段字节"
+
+msgid "Return virtual IPs instantly for matched proxy domains to reduce DNS latency. When enabled, matching firewall pool rules and sniffing routeOnly override are configured automatically."
+msgstr "对匹配的代理域名立即返回虚拟 IP（零等待 DNS），有效降低首包延迟；开启后会自动配置防火墙虚拟 IP 池接管及嗅探覆盖。"
+
+msgid "Round Robin"
+msgstr "轮询均衡"
+
+msgid "Routing Rules"
+msgstr "分流规则"
+
+msgid "Routing Settings"
+msgstr "路由设置"
+
+msgid "Routing rule"
+msgstr "分流规则"
+
+msgid "Rule & Geo Lookup"
+msgstr "规则与 Geo 归属查询"
+
+msgid "Rule label (optional)"
+msgstr "规则标签（可输入中文，留空直接添加）"
+
+msgid "Rule subscriptions updated: %d/%d succeeded"
+msgstr "规则订阅更新完成：%d/%d 成功"
+
+msgid "Run conntrack -F on reload so existing connections immediately follow updated rules."
+msgstr "重载时自动执行 conntrack -F，让已有长连接立即按新规则转发。"
+
+msgid "Running Mode"
+msgstr "运行模式"
+
+msgid "Runtime Logs"
+msgstr "运行日志"
+
+msgid "SUoT version"
+msgstr "SUoT 版本"
+
+msgid "Salamander"
+msgstr "Salamander"
+
+msgid "Save current settings"
+msgstr "保存当前设置"
+
+msgid "Save subscriptions settings"
+msgstr "保存订阅设置"
+
+msgid "Select GeoIP categories (e.g. China (CN), Telegram, Private)."
+msgstr "选择 GeoIP 分类（例如 China (CN)、Telegram、Private）。"
+
+msgid "Select GeoSite categories (e.g. China, GFW, AI, Google, Netflix, Ads). Unlisted tags can still be entered as <code>geosite:xxx</code> in Custom Domains below."
+msgstr "勾选 GeoSite 域名分类（如中国、GFW、AI、Google、Netflix、广告拦截）。未列出的冷门标签仍可在下方“自定义域名”填 <code>geosite:xxx</code>。"
+
+msgid "Select GeoSite categories handled by FakeDNS. Leave both GeoSite and Custom Domains empty to apply to all non-direct domains."
+msgstr "选择由 FakeDNS 接管的 GeoSite 分类；若 GeoSite 与自定义域名均留空，则接管全部非直连域名。"
+
+msgid "Shadowsocks"
+msgstr "Shadowsocks"
+
+msgid "Share link / QR code is not supported for this node type."
+msgstr "该节点类型暂不支持生成分享链接与二维码。"
+
+msgid "Show QR (%s)"
+msgstr "查看二维码（%s）"
+
+msgid "Skip DNS"
+msgstr "跳过 DNS"
+
+msgid "Sniffed Protocol"
+msgstr "嗅探协议"
+
+msgid "Sniffed application protocol."
+msgstr "流量嗅探识别出的应用层协议。"
+
+msgid "Socks"
+msgstr "Socks"
+
+msgid "Split TLS ClientHello packets via a companion freedom outbound to bypass DPI. Applies only to direct entry nodes."
+msgstr "通过伴生 freedom 出站对 TLS ClientHello 进行分片以绕过 DPI 检测（仅对直连入口节点生效）。"
+
+msgid "Start"
+msgstr "启动"
+
+msgid "Static Hosts"
+msgstr "静态 Hosts"
+
+msgid "Static Lease"
+msgstr "静态租约"
+
+msgid "Stop"
+msgstr "停止"
+
+msgid "Sub (%s)"
+msgstr "订阅（%s）"
+
+msgid "Subscription"
+msgstr "订阅"
+
+msgid "Subscription QR"
+msgstr "订阅二维码"
+
+msgid "Subscription QR Codes"
+msgstr "订阅链接二维码"
+
+msgid "Subscription Settings"
+msgstr "订阅设置"
+
+msgid "Subscription URL-s"
+msgstr "订阅地址"
+
+msgid "Successfully imported %s nodes of total %s."
+msgstr "成功导入 %s 个节点，共 %s 个。"
+
+msgid "Support Hysteria2, Shadowsocks, Trojan, v2rayN (VMess), and XTLS (VLESS / XHTTP) share links."
+msgstr "支持 Hysteria2、Shadowsocks、Trojan、v2rayN (VMess) 与 XTLS (VLESS / XHTTP) 分享链接。"
+
+msgid "Support Hysteria2, Shadowsocks, Trojan, v2rayN (VMess), and XTLS (VLESS / XHTTP) subscription links."
+msgstr "支持 Hysteria2、Shadowsocks、Trojan、v2rayN (VMess) 与 XTLS (VLESS / XHTTP) 订阅链接。"
+
+msgid "Supports domain suffix (e.g. <code>google.com</code>), <code>full:</code>, <code>keyword:</code>, <code>regexp:</code>, or extra <code>geosite:</code> tags."
+msgstr "支持纯域名后缀（如 <code>google.com</code>）、<code>full:</code>、<code>keyword:</code>、<code>regexp:</code> 以及额外的 <code>geosite:</code> 标签。"
+
+msgid "Switch"
+msgstr "切换"
+
+msgid "TCP"
+msgstr "TCP"
+
+msgid "TCP + UDP (Default)"
+msgstr "TCP + UDP（默认）"
+
+msgid "TCP Only (UDP Direct in Kernel)"
+msgstr "仅 TCP（UDP 全量内核直连）"
+
+msgid "TCP fast open"
+msgstr "TCP 快速打开"
+
+msgid "TCP-only keeps all UDP in kernel (ideal for NAT-sensitive gaming consoles and P2P) while DNS hijack still works."
+msgstr "选择“仅 TCP”时全部 UDP 留在内核直连（最适合对 NAT 敏感的主机游戏与 P2P），不影响 53 端口 DNS 劫持。"
+
+msgid "TCPing"
+msgstr "TCP 延迟"
+
+msgid "TLS"
+msgstr "TLS"
+
+msgid "TLS ALPN"
+msgstr "TLS ALPN"
+
+msgid "TLS Fragment (Anti-DPI)"
+msgstr "TLS 分片抗 DPI (Fragment)"
+
+msgid "TLS SNI"
+msgstr "TLS SNI"
+
+msgid "Tag names inside the local <code>.dat</code> file (e.g. <code>cn</code> or <code>geosite:ads</code>). Used only when Local Rule File ends with <code>.dat</code>."
+msgstr "本地 <code>.dat</code> 文件中的标签名（如 <code>cn</code> 或 <code>geosite:ads</code>），仅在本地规则文件为 <code>.dat</code> 时生效。"
+
+msgid "Target"
+msgstr "查询目标"
+
+msgid "Target IP / CIDR"
+msgstr "目标 IP / CIDR"
+
+msgid "Target Port"
+msgstr "目标端口"
+
+msgid "Target Region Domains"
+msgstr "目标地区域名"
+
+msgid "Target Region IPs"
+msgstr "目标地区 IP"
+
+msgid "Target outbound or action."
+msgstr "选择命中后走的出站节点或动作。"
+
+msgid "Test"
+msgstr "测速"
+
+msgid "Test All"
+msgstr "一键测速"
+
+msgid "Test All (TCPing)"
+msgstr "全部测速 (TCPing)"
+
+msgid "The elliptic curves that will be used in an ECDHE handshake, in preference order. If empty, the default will be used."
+msgstr "将在 ECDHE 握手中使用的椭圆曲线，按优先顺序排列。留空使用默认值。"
+
+msgid "The maximum TLS version that is acceptable."
+msgstr "可接受的最高 TLS 版本。"
+
+msgid "The minimum TLS version that is acceptable."
+msgstr "可接受的最低 TLS 版本。"
+
+msgid "Timeout"
+msgstr "超时"
+
+msgid "Too long for QR"
+msgstr "链接过长无法生成二维码"
+
+msgid "Transparent Proxy Protocol"
+msgstr "透明代理协议"
+
+msgid "Transport"
+msgstr "传输层"
+
+msgid "Trojan"
+msgstr "Trojan"
+
+msgid "Type"
+msgstr "类型"
+
+msgid "UDP"
+msgstr "UDP"
+
+msgid "UDP over TCP"
+msgstr "UDP over TCP"
+
+msgid "URLTest"
+msgstr "URLTest"
+
+msgid "UUID"
+msgstr "UUID"
+
+msgid "Unchecked (default): domestic IP/domain rules still go Direct while proxy traffic uses this node. Checked: route all non-LAN traffic through this node."
+msgstr "不勾选（默认）：国内 IP/域名照常直连，仅代理流量走该专属节点；勾选：跳过国内直连分流，整机非局域网流量全部全局走该节点。"
+
+msgid "Unknown error: %s"
+msgstr "未知错误：%s"
+
+msgid "Unmatched Fallback"
+msgstr "未匹配兜底"
+
+msgid "Unsupported fingerprint!"
+msgstr "不支持的指纹！"
+
+msgid "Update"
+msgstr "更新"
+
+msgid "Update %s subscriptions"
+msgstr "更新 %s 个订阅"
+
+msgid "Update Rule Subscriptions"
+msgstr "更新规则订阅"
+
+msgid "Update failed"
+msgstr "更新失败"
+
+msgid "Update nodes from subscriptions"
+msgstr "从订阅更新节点"
+
+msgid "Update subscriptions via proxy."
+msgstr "使用代理更新订阅。"
+
+msgid "Update time"
+msgstr "更新时间"
+
+msgid "Update via proxy"
+msgstr "使用代理更新"
+
+msgid "Updating rule subscriptions..."
+msgstr "正在更新规则订阅..."
+
+msgid "Used to verify the hostname on the returned certificates."
+msgstr "用于验证返回证书上的主机名。"
+
+msgid "User-Agent"
+msgstr "用户代理"
+
+msgid "Username"
+msgstr "用户名"
+
+msgid "Uses your saved Routing & DNS settings."
+msgstr "使用已保存的分流策略、规则与 DNS 设置。"
+
+msgid "VLESS"
+msgstr "VLESS"
+
+msgid "VMess"
+msgstr "VMess"
+
+msgid "Verify Peer Cert By Name"
+msgstr "校验对端证书域名"
+
+msgid "Warn"
+msgstr "警告"
+
+msgid "WebSocket"
+msgstr "WebSocket"
+
+msgid "When using Direct DNS, verify returned IPs belong to the expected region GeoIP + LAN (private); otherwise fall back to Proxy DNS."
+msgstr "使用直连 DNS 时校验返回 IP 是否属于期望地区 GeoIP 或局域网（private），否则自动回落至代理 DNS。"
+
+msgid "Whitelist mode"
+msgstr "白名单模式"
+
+msgid "WireGuard"
+msgstr "WireGuard"
+
+msgid "WireGuard peer public key."
+msgstr "WireGuard 对端公钥。"
+
+msgid "WireGuard pre-shared key."
+msgstr "WireGuard 预共享密钥。"
+
+msgid "WireGuard requires base64-encoded private keys."
+msgstr "WireGuard 要求 base64 编码的私钥。"
+
+msgid "XHTTP"
+msgstr "XHTTP"
+
+msgid "XHTTP extra JSON"
+msgstr "XHTTP 扩展配置 (JSON)"
+
+msgid "XHTTP mode"
+msgstr "XHTTP 模式"
+
+msgid "Xray"
+msgstr "Xray 分流"
+
+msgid "Xray ECH configuration string (<code>echConfigList</code>)."
+msgstr "Xray ECH 配置字符串（<code>echConfigList</code>）。"
+
+msgid "Xray client log"
+msgstr "Xray 客户端日志"
+
+msgid "Xray mux concurrency (default: 8)."
+msgstr "Xray 多路复用并发数（默认：8）。"
+
+msgid "Xudp (Xray-core)"
+msgstr "Xudp (Xray-core)"
+
+msgid "Yandex DNS UDP (77.88.8.8 · Domestic / ECS)"
+msgstr "Yandex DNS UDP（77.88.8.8 · 境内 / ECS）"
+
+msgid "Your %s was successfully uploaded. Size: %sB."
+msgstr "您的 %s 已成功上传。大小：%sB。"
+
+msgid "Your Proxy Nodes, Subscriptions, and Access Control settings will be preserved."
+msgstr "已保存的代理节点列表、订阅配置和访问控制规则将被保留。"
+
+msgid "auto"
+msgstr "自动"
+
+msgid "busy"
+msgstr "繁忙"
+
+msgid "default"
+msgstr "默认"
+
+msgid "e.g. https://www.google.com/ or 114.114.114.114"
+msgstr "例如 https://www.google.com/ 或 114.114.114.114"
+
+msgid "failed"
+msgstr "失败"
+
+msgid "gRPC"
+msgstr "gRPC"
+
+msgid "gRPC permit without stream"
+msgstr "gRPC 允许无活动连接"
+
+msgid "gRPC service name"
+msgstr "gRPC 服务名称"
+
+msgid "latest"
+msgstr "最新"
+
+msgid "no record / timeout"
+msgstr "无记录 / 超时"
+
+msgid "non-empty value"
+msgstr "非空值"
+
+msgid "none"
+msgstr "无"
+
+msgid "not found"
+msgstr "未找到"
+
+msgid "packet-up"
+msgstr "packet-up"
+
+msgid "stream-one"
+msgstr "stream-one"
+
+msgid "stream-up"
+msgstr "stream-up"
+
+msgid "timeout"
+msgstr "超时"
+
+msgid "uTLS fingerprint"
+msgstr "uTLS 指纹"
+
+msgid "uTLS provides ClientHello fingerprinting resistance (required for REALITY)."
+msgstr "uTLS 提供 ClientHello 指纹伪装能力（REALITY 必需）。"
+
+msgid "unavailable"
+msgstr "获取失败"
+
+msgid "unique UCI identifier"
+msgstr "独立 UCI 标识"
+
+msgid "unique value"
+msgstr "独立值"
+
+msgid "updating..."
+msgstr "更新中..."
+
+msgid "v1"
+msgstr "v1"
+
+msgid "v2"
+msgstr "v2"
+
+msgid "valid JSON"
+msgstr "有效 JSON"
+
+msgid "valid URL"
+msgstr "有效网址"
+
+msgid "valid base64 key with %d characters"
+msgstr "包含 %d 个字符的有效 base64 密钥"
+
+msgid "valid port range (port1:port2)"
+msgstr "有效端口范围（port1:port2）"
+
+msgid "valid uuid"
+msgstr "有效 uuid"
+
+msgid "Routing & IP Lookup"
+msgstr "分流与 IP 查询"
+
+msgid "Match Rules"
+msgstr "匹配规则"
+
+msgid "Direct DNS Lookup"
+msgstr "直连 DNS 查询 IP"
+
+msgid "Proxy DNS Lookup"
+msgstr "代理 DNS 查询 IP"
+
+msgid "Input is already an IP address"
+msgstr "输入内容已是 IP 地址"
+
+msgid "Transparent Proxy"
+msgstr "透明代理"
+
+msgid "GeoData missing — update GeoIP & GeoSite below to enable Region Settings"
+msgstr "缺少 GeoData，请先更新下方 GeoIP 与 GeoSite 以启用地区设置"
+
+msgid "Proxy & Node Options"
+msgstr "节点与代理选项"
+
+msgid "GeoData"
+msgstr "GeoData 数据"

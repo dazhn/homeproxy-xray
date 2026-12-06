@@ -1,0 +1,141 @@
+#!/usr/bin/ucode
+/*
+ * SPDX-License-Identifier: GPL-2.0-only
+ *
+ * Smooth WAN change handler (P4):
+ * Only reloads homeproxy when the WAN public IPv4 /24 prefix (for ECS auto)
+ * or active proxy node domain resolutions actually change.
+ */
+
+'use strict';
+
+import { open, popen, readfile, writefile } from 'fs';
+import { connect } from 'ubus';
+import { cursor } from 'uci';
+import { getTime, isEmpty, validation, RUN_DIR } from 'homeproxy';
+
+const STATE_FILE = RUN_DIR + '/wan_state.json';
+const LOG_FILE = RUN_DIR + '/homeproxy.log';
+
+function log(msg) {
+	const f = open(LOG_FILE, 'a');
+	if (f) {
+		f.write(`${getTime()} [WAN-CHECK] ${msg}\n`);
+		f.close();
+	}
+}
+
+const uci = cursor();
+uci.load('homeproxy');
+
+if (uci.get('homeproxy', 'config', 'enabled') !== '1')
+	exit(0);
+
+function get_wan_public_prefix() {
+	try {
+		const ubus = connect();
+		const st = ubus ? ubus.call('network.interface', 'status', { interface: 'wan' }) : null;
+		if (st && type(st['ipv4-address']) === 'array') {
+			for (let addr in st['ipv4-address']) {
+				const ip = addr.address;
+				if (!validation('ip4addr', ip))
+					continue;
+				const oct = map(split(ip, '.'), (p) => int(p));
+				if (length(oct) !== 4)
+					continue;
+				const a = oct[0], b = oct[1], c = oct[2];
+				if (a === 0 || a === 10 || a === 127 || a >= 224 ||
+				    (a === 100 && b >= 64 && b <= 127) ||
+				    (a === 169 && b === 254) ||
+				    (a === 172 && b >= 16 && b <= 31) ||
+				    (a === 192 && b === 168))
+					continue;
+				return `${a}.${b}.${c}.0/24`;
+			}
+		}
+		if (uci.get('homeproxy', 'config', 'ipv6_support') === '1') {
+			const st6 = ubus ? ubus.call('network.interface', 'status', { interface: 'wan6' }) : null;
+			for (let s in [st6, st]) {
+				if (!s || type(s['ipv6-address']) !== 'array')
+					continue;
+				for (let addr in s['ipv6-address']) {
+					const ip6 = lc(addr.address || '');
+					if (validation('ip6addr', ip6) && (substr(ip6, 0, 1) === '2' || substr(ip6, 0, 1) === '3')) {
+						const parts = split(ip6, ':');
+						return join(':', slice(parts, 0, 4)) + '::/56';
+					}
+				}
+			}
+		}
+	} catch (e) {}
+	return null;
+}
+
+function resolve_host_ips(host) {
+	const ips = [];
+	const fd = popen(`nslookup ${replace(host, /[^A-Za-z0-9._-]/g, '')} 2>/dev/null`);
+	if (!fd)
+		return ips;
+	let in_answer = false;
+	for (let line = fd.read('line'); length(line); line = fd.read('line')) {
+		if (match(line, /^Name:/)) {
+			in_answer = true;
+			continue;
+		}
+		if (!in_answer)
+			continue;
+		const m = match(trim(line), /^Address( [0-9]+)?:[ \t]+([0-9A-Fa-f:.]+)/);
+		if (m && (validation('ip4addr', m[2]) || validation('ip6addr', m[2])))
+			push(ips, m[2]);
+	}
+	fd.close();
+	return sort(uniq(ips));
+}
+
+const ecs_auto = uci.get('homeproxy', 'dns', 'client_subnet_mode') === 'auto';
+const cur_prefix = ecs_auto ? get_wan_public_prefix() : null;
+
+const raw_nodes = uci.get('homeproxy', 'config', 'proxy_nodes');
+let active_ids = (type(raw_nodes) === 'array') ? [...raw_nodes] : (!isEmpty(raw_nodes) ? [raw_nodes] : []);
+const main_id = uci.get('homeproxy', 'config', 'main_node') || uci.get('homeproxy', 'preset_main', 'node');
+if (!isEmpty(main_id) && index(active_ids, main_id) === -1)
+	push(active_ids, main_id);
+
+const node_ips = {};
+for (let nid in active_ids) {
+	const addr = uci.get('homeproxy', nid, 'address');
+	if (isEmpty(addr))
+		continue;
+	const clean = replace(addr, /\[|\]/g, '');
+	if (!validation('ip4addr', clean) && !validation('ip6addr', clean))
+		node_ips[clean] = resolve_host_ips(clean);
+}
+
+const cur_state = {
+	wan_prefix24: cur_prefix,
+	node_ips
+};
+
+let prev_state = null;
+const raw_prev = readfile(STATE_FILE);
+if (!isEmpty(raw_prev)) {
+	try {
+		prev_state = json(raw_prev);
+	} catch (e) {}
+}
+
+writefile(STATE_FILE, sprintf('%.J\n', cur_state));
+
+if (!prev_state) {
+	log('Initialized WAN state snapshot; skipping unnecessary reload.');
+	exit(0);
+}
+
+const changed = (sprintf('%J', prev_state) !== sprintf('%J', cur_state));
+if (!changed) {
+	log('WAN up event: ECS /24 and node IPs unchanged; keeping existing connections.');
+	exit(0);
+}
+
+log('WAN up event: ECS /24 or node IPs changed; reloading homeproxy.');
+system('/etc/init.d/homeproxy reload >/dev/null 2>&1');

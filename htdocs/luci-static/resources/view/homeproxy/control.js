@@ -1,0 +1,182 @@
+/*
+ * SPDX-License-Identifier: GPL-2.0-only
+ *
+ * Copyright (C) 2022-2026 ImmortalWrt.org / HomeProxy-For-Xray
+ */
+
+'use strict';
+'require form';
+'require network';
+'require uci';
+'require view';
+
+'require homeproxy as hp';
+'require homeproxy_ui as hp_ui';
+'require tools.widgets as widgets';
+
+return view.extend({
+	load() {
+		return Promise.all([
+			uci.load('homeproxy'),
+			network.getHostHints()
+		]);
+	},
+
+	render(data) {
+		let m, s, o;
+		let rawHints = data[1];
+		let hosts = (rawHints && rawHints.hosts) ? rawHints.hosts : (rawHints || {});
+
+		let proxy_nodes = hp_ui.getProxyNodesMap(data[0]);
+
+		m = new form.Map('homeproxy', _('Access Control'));
+
+		/* 1. Interfaces & Default Policy */
+		s = m.section(form.NamedSection, 'control', 'homeproxy', _('Interfaces & Default Policy'));
+
+		o = s.option(widgets.DeviceSelect, 'listen_interfaces', _('Listen interfaces'),
+			_('LAN interfaces to intercept (e.g. select br-lan only to exclude guest Wi-Fi). Leave empty for all.'));
+		o.multiple = true;
+		o.noaliases = true;
+
+		o = s.option(widgets.DeviceSelect, 'bind_interface', _('Bind interface'),
+			_('Force outbound traffic through a specific WAN interface (for multi-WAN). Leave empty for auto.'));
+		o.multiple = false;
+		o.noaliases = true;
+
+		o = s.option(form.ListValue, 'lan_proxy_mode', _('Default LAN policy'),
+			_('Controls whether devices below act as exceptions to proxy-all or as a whitelist of proxied devices.'));
+		o.value('disabled', _('Proxy all devices (apply exceptions below)'));
+		o.value('listed_only', _('Proxy only devices listed below'));
+		o.value('except_listed', _('Proxy all except listed (legacy)'));
+		o.default = 'disabled';
+		o.rmempty = false;
+
+		/* 2. LAN Device Control */
+		s = m.section(form.GridSection, 'lan_host', _('LAN Device Control'));
+		s.addremove = true;
+		s.rowcolors = true;
+		s.sortable = true;
+		s.nodescriptions = true;
+		s.anonymous = true;
+		s.modaltitle = L.bind(hp.loadModalTitle, this, _('Device rule'), _('Add a device rule'), data[0]);
+
+		o = s.option(form.Value, 'label', _('Device Name'));
+		o.placeholder = 'e.g. Apple TV';
+		o.editable = true;
+
+		o = s.option(form.Flag, 'enabled', _('Enable'));
+		o.default = o.enabled;
+		o.rmempty = false;
+		o.editable = true;
+
+		o = s.option(form.Value, 'target', _('MAC / IP'));
+		o.cfgvalue = function(section_id) {
+			return uci.get(data[0], section_id, 'target') || uci.get(data[0], section_id, 'macaddr') || '';
+		};
+		o.write = function(section_id, formvalue) {
+			uci.set(data[0], section_id, 'target', (formvalue || '').trim());
+			uci.unset(data[0], section_id, 'macaddr');
+		};
+		o.validate = function(section_id, value) {
+			if (!section_id)
+				return true;
+			let v = (value || '').trim();
+			if (!v)
+				return _('Expecting: %s').format(_('non-empty value'));
+			let isMac = /^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$/.test(v);
+			let isV4 = /^(\d{1,3}\.){3}\d{1,3}(\/\d{1,2})?$/.test(v);
+			let isV6 = v.includes(':');
+			if (!isMac && !isV4 && !isV6)
+				return _('Expecting: valid MAC or IP/CIDR');
+			return true;
+		};
+		o.rmempty = false;
+		o.editable = true;
+		Object.keys(hosts).sort().forEach((mac) => {
+			let info = hosts[mac] || {};
+			let label = info.name ||
+				(Array.isArray(info.ipaddrs) && info.ipaddrs[0]) ||
+				(Array.isArray(info.ip6addrs) && info.ip6addrs[0]) || '';
+			o.value(mac, label ? `${mac} (${label})` : mac);
+			if (Array.isArray(info.ipaddrs))
+				info.ipaddrs.forEach((ip4) => o.value(ip4, info.name ? `${ip4} (${info.name})` : ip4));
+		});
+
+		o = s.option(form.ListValue, 'mode', _('Policy'));
+		o.value('proxy', _('Default (Follow Routing Rules)'));
+		o.value('global', _('Global Proxy (Skip Direct Rules)'));
+		o.value('bypass', _('Direct (Bypass Proxy)'));
+		o.value('reject', _('Reject (Block WAN)'));
+		o.value('outbound', _('Dedicated Proxy Node'));
+		o.default = 'proxy';
+		o.rmempty = false;
+		o.editable = true;
+
+		o = s.option(form.ListValue, 'outbound', _('Dedicated Outbound'));
+		o.load = function(section_id) {
+			delete this.keylist;
+			delete this.vallist;
+
+			this.value('', _('-- Select proxy node --'));
+			this.value('proxy-out', _('Main Proxy'));
+			for (let id in proxy_nodes)
+				this.value(id, proxy_nodes[id]);
+
+			return this.super('load', section_id);
+		};
+		o.cfgvalue = function(section_id) {
+			let v = uci.get(data[0], section_id, 'outbound');
+			if (v === 'preset_main' || v === 'preset_out_proxy')
+				return 'proxy-out';
+			return v;
+		};
+		o.depends('mode', 'outbound');
+		o.editable = true;
+
+		o = s.option(form.Flag, 'outbound_global', _('Global'),
+			_('Unchecked (default): domestic IP/domain rules still go Direct while proxy traffic uses this node. Checked: route all non-LAN traffic through this node.'));
+		o.default = o.disabled;
+		o.depends('mode', 'outbound');
+		o.editable = true;
+
+		o = s.option(form.DummyValue, '_bind_dhcp', _('Static Lease'));
+		o.modalonly = false;
+		o.rawhtml = true;
+		o.cfgvalue = function(section_id) {
+			let tgt = (uci.get(data[0], section_id, 'target') || uci.get(data[0], section_id, 'macaddr') || '').trim();
+			let label = (uci.get(data[0], section_id, 'label') || '').trim();
+			let foundMac = null, foundIp = null;
+			for (let mac of Object.keys(hosts)) {
+				let info = hosts[mac] || {};
+				let ips = Array.isArray(info.ipaddrs) ? info.ipaddrs : [];
+				if (mac.toLowerCase() === tgt.toLowerCase() || ips.includes(tgt) || (info.name && info.name.toLowerCase() === tgt.toLowerCase())) {
+					foundMac = mac;
+					foundIp = ips[0] || null;
+					break;
+				}
+			}
+			if (!foundMac || !foundIp)
+				return E('span', { 'style': 'opacity:0.5; font-size:12px;' }, '-');
+			let btn = E('button', {
+				'type': 'button',
+				'class': 'btn cbi-button cbi-button-neutral',
+				'style': 'font-size:12px; padding:1px 8px;',
+				'title': String.format('%s → %s', foundMac, foundIp),
+				'click': (ev) => {
+					ev.preventDefault();
+					btn.disabled = true;
+					hp_ui.callBindDhcpLease(foundMac, foundIp, label || foundMac.replace(/:/g, '')).then((res) => {
+						btn.disabled = false;
+						btn.textContent = (res && res.result) ? _('Bound') : _('Failed');
+					}).catch(() => {
+						btn.disabled = false;
+					});
+				}
+			}, _('Bind DHCP'));
+			return btn;
+		};
+
+		return m.render();
+	}
+});

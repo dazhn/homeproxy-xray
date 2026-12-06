@@ -1,0 +1,1853 @@
+#!/usr/bin/ucode
+/*
+ * SPDX-License-Identifier: GPL-2.0-only
+ *
+ * Copyright (C) 2023-2025 ImmortalWrt.org
+ */
+
+'use strict';
+
+import { access, open, readfile, writefile } from 'fs';
+import { md5 } from 'digest';
+import { isnan } from 'math';
+import { connect } from 'ubus';
+import { cursor } from 'uci';
+
+import {
+	getTime, isEmpty, parseURL, strToBool, strToInt, strToTime,
+	removeBlankAttrs, validation, HP_DIR, RUN_DIR
+} from 'homeproxy';
+
+const env_uci_dir = getenv('HP_UCI_DIR');
+const env_run_dir = getenv('HP_RUN_DIR');
+const env_res_dir = getenv('HP_RESOURCES_DIR');
+const env_out_file = getenv('HP_OUTPUT_FILE');
+
+const ACTUAL_RUN_DIR = !isEmpty(env_run_dir) ? env_run_dir : RUN_DIR;
+const ACTUAL_RES_DIR = !isEmpty(env_res_dir) ? env_res_dir : (HP_DIR + '/resources');
+const ACTUAL_OUT_FILE = !isEmpty(env_out_file) ? env_out_file : (ACTUAL_RUN_DIR + '/xray-c.json');
+
+/* Logging helper */
+system(`mkdir -p ${ACTUAL_RUN_DIR}`);
+function gen_log(msg) {
+	warn(msg + '\n');
+	const logfile = open(`${ACTUAL_RUN_DIR}/homeproxy.log`, 'a');
+	if (logfile) {
+		logfile.write(`${getTime()} [GENERATOR] ${msg}\n`);
+		logfile.close();
+	}
+}
+
+/* UCI config start */
+const uci = env_uci_dir ? cursor(env_uci_dir) : cursor();
+
+const uciconfig = 'homeproxy';
+uci.load(uciconfig);
+
+const uciinfra = 'infra',
+      ucimain = 'config',
+      ucicontrol = 'control';
+
+const ucidnssetting = 'dns',
+      ucidnsserver = 'dns_server',
+      ucidnsrule = 'dns_rule';
+
+const uciroutingsetting = 'routing',
+      uciroutingnode = 'routing_node',
+      uciroutingrule = 'routing_rule';
+
+const uciruleset = 'ruleset';
+
+let wan_dns = null;
+let wan_status = null;
+let wan6_status = null;
+try {
+	const ubus = connect();
+	if (ubus) {
+		wan_status = ubus.call('network.interface', 'status', {'interface': 'wan'});
+		wan6_status = ubus.call('network.interface', 'status', {'interface': 'wan6'});
+		wan_dns = wan_status?.['dns-server']?.[0];
+	}
+} catch (e) {}
+if (!wan_dns)
+	wan_dns = '223.5.5.5';
+
+const dns_port = uci.get(uciconfig, uciinfra, 'dns_port') || '5333';
+const http_port = uci.get(uciconfig, uciinfra, 'http_port') || '5334';
+const mixed_port = uci.get(uciconfig, uciinfra, 'mixed_port') || '5330';
+
+const ipv6_support = uci.get(uciconfig, ucimain, 'ipv6_support') || '0';
+const default_interface = uci.get(uciconfig, ucicontrol, 'bind_interface');
+const log_level = uci.get(uciconfig, ucimain, 'log_level') || 'warn';
+
+const has_geoip = !!(access(ACTUAL_RES_DIR + '/geoip.dat') || access('/usr/share/xray/geoip.dat'));
+const has_geosite = !!(access(ACTUAL_RES_DIR + '/geosite.dat') || access('/usr/share/xray/geosite.dat'));
+const configured_mode = uci.get(uciconfig, ucimain, 'routing_mode') || 'proxy';
+const forced_global = (!has_geoip || !has_geosite);
+const effective_global = (configured_mode === 'global' || forced_global);
+
+const balancer_strategy_raw = uci.get(uciconfig, ucimain, 'balancer_strategy') || 'disabled';
+const balancer_strategy = (balancer_strategy_raw in ['leastPing', 'random', 'roundRobin']) ? balancer_strategy_raw : 'disabled';
+const balancer_probe_url = uci.get(uciconfig, ucimain, 'balancer_probe_url') || 'https://www.google.com/generate_204';
+const balancer_probe_interval = uci.get(uciconfig, ucimain, 'balancer_probe_interval') || '180';
+
+const self_mark = uci.get(uciconfig, uciinfra, 'self_mark') || '100';
+const tproxy_port = uci.get(uciconfig, uciinfra, 'tproxy_port') || '5332';
+const tproxy_fake_port = uci.get(uciconfig, uciinfra, 'tproxy_fake_port') || '5331';
+
+const dns_default_strategy = uci.get(uciconfig, ucidnssetting, 'default_strategy');
+const dns_proxy_ipv4_only = uci.get(uciconfig, ucidnssetting, 'proxy_dns_ipv4_only') === '1';
+const dns_default_server = uci.get(uciconfig, ucidnssetting, 'default_server') || 'default-dns';
+const dns_disable_cache = '0';
+const dns_disable_cache_expire = '0';
+const dns_non_ip_query = 'skip';
+const parsed_block_types = [64, 65];
+const dns_client_subnet_raw = trim('' + (uci.get(uciconfig, ucidnssetting, 'client_subnet') || ''));
+const dns_client_subnet_mode_raw = uci.get(uciconfig, ucidnssetting, 'client_subnet_mode');
+const dns_client_subnet_mode = (lc(dns_client_subnet_raw) === 'off')
+	? 'off'
+	: (!isEmpty(dns_client_subnet_raw)
+		? 'manual'
+		: ((dns_client_subnet_mode_raw === 'off') ? 'off' : 'auto'));
+const dns_client_subnet = (dns_client_subnet_mode === 'manual') ? dns_client_subnet_raw : null;
+const dns_static_hosts_enabled = uci.get(uciconfig, ucidnssetting, 'static_hosts_enabled') || '0';
+const dns_static_hosts = (dns_static_hosts_enabled === '1') ? (uci.get(uciconfig, ucidnssetting, 'static_hosts') || []) : [];
+const fakedns_enabled = uci.get(uciconfig, ucidnssetting, 'fakedns_enabled') || '0';
+const fakedns_pool_v4 = uci.get(uciconfig, ucidnssetting, 'fakedns_pool_v4') || '198.18.0.0/15';
+const fakedns_pool_v6 = uci.get(uciconfig, ucidnssetting, 'fakedns_pool_v6') || 'fc00::/18';
+const fakedns_pool_size = strToInt(uci.get(uciconfig, ucidnssetting, 'fakedns_pool_size')) || 65535;
+const fakedns_domains = uci.get(uciconfig, ucidnssetting, 'fakedns_domains') || [];
+
+const raw_enabled = uci.get(uciconfig, ucimain, 'enabled');
+const legacy_default_outbound = uci.get(uciconfig, uciroutingsetting, 'default_outbound');
+const service_enabled = !isEmpty(raw_enabled) ? raw_enabled : ((!isEmpty(legacy_default_outbound) && legacy_default_outbound !== 'nil') ? '1' : '0');
+const domain_strategy = uci.get(uciconfig, uciroutingsetting, 'domain_strategy');
+const udp_timeout = uci.get(uciconfig, uciroutingsetting, 'udp_timeout') || uci.get(uciconfig, uciinfra, 'udp_timeout');
+
+if (service_enabled !== '1') {
+	gen_log('service is disabled (config.enabled != 1), skipping Xray client config generation.');
+	exit(0);
+}
+/* UCI config end */
+
+/* Helper functions start */
+function map_loglevel(lvl) {
+	switch (lvl) {
+	case 'trace':
+	case 'debug':
+		return 'debug';
+	case 'info':
+		return 'info';
+	case 'error':
+	case 'fatal':
+	case 'panic':
+		return 'error';
+	case 'warn':
+	default:
+		return 'warning';
+	}
+}
+
+function map_dns_strategy(st) {
+	switch (st) {
+	case 'ipv4_only':
+	case 'UseIPv4':
+		return 'UseIPv4';
+	case 'ipv6_only':
+	case 'UseIPv6':
+		return 'UseIPv6';
+	case 'UseSystem':
+		return 'UseSystem';
+	case 'prefer_ipv4':
+	case 'prefer_ipv6':
+	case 'UseIP':
+		return (ipv6_support === '1') ? 'UseIP' : 'UseIPv4';
+	default:
+		return (ipv6_support === '1') ? 'UseIP' : 'UseIPv4';
+	}
+}
+
+function map_sockopt_strategy(st) {
+	switch (st) {
+	case 'ipv4_only':
+	case 'UseIPv4':
+		return 'UseIPv4';
+	case 'ipv6_only':
+	case 'UseIPv6':
+		return 'UseIPv6';
+	case 'prefer_ipv4':
+	case 'UseIPv4v6':
+		return 'UseIPv4v6';
+	case 'prefer_ipv6':
+	case 'UseIPv6v4':
+		return 'UseIPv6v4';
+	case 'UseIP':
+		return 'UseIP';
+	default:
+		return null;
+	}
+}
+
+function map_routing_strategy(st, fallback_is_proxy) {
+	if (st in ['AsIs', 'IPIfNonMatch', 'IPOnDemand'])
+		return st;
+	return fallback_is_proxy ? 'IPIfNonMatch' : 'AsIs';
+}
+
+function parse_int_list(strlist) {
+	if (type(strlist) !== 'array' || isEmpty(strlist))
+		return null;
+
+	let nums = [];
+	for (let i in strlist) {
+		if (!isnan(int(i)))
+			push(nums, int(i));
+	}
+	return length(nums) ? nums : null;
+}
+
+function format_dns_obj(addr_str, default_proto) {
+	if (isEmpty(addr_str))
+		return null;
+
+	/* Never emit +local or localhost under transparent proxy */
+	if (addr_str === 'localhost' || addr_str === 'local')
+		return { address: wan_dns, port: 53 };
+
+	addr_str = replace(addr_str, /\+local:\/\//, '://');
+
+	if (!match(addr_str, /:\/\//)) {
+		if (default_proto && default_proto !== 'udp')
+			addr_str = default_proto + '://' + (validation('ip6addr', addr_str) ? `[${addr_str}]` : addr_str);
+		else
+			return { address: addr_str, port: 53 };
+	}
+
+	const u = parseURL(addr_str);
+	if (!u)
+		return { address: addr_str, port: 53 };
+
+	const host = validation('ip6addr', replace(u.hostname, /\[|\]/g, '')) ? `[${replace(u.hostname, /\[|\]/g, '')}]` : u.hostname;
+	switch (u.protocol) {
+	case 'udp':
+		return { address: u.hostname, port: strToInt(u.port) || 53 };
+	case 'tcp':
+		return { address: `tcp://${host}`, port: strToInt(u.port) || 53 };
+	case 'https': {
+		const port_part = (u.port && u.port !== '443') ? `:${u.port}` : '';
+		const path_part = (u.pathname && u.pathname !== '/') ? u.pathname : '/dns-query';
+		return { address: `https://${host}${port_part}${path_part}` };
+	}
+	default:
+		gen_log(`Unsupported DNS protocol '${u.protocol}', falling back to TCP.`);
+		return { address: `tcp://${host}`, port: strToInt(u.port) || 53 };
+	}
+}
+
+function format_port_spec(ports, port_ranges) {
+	let items = [];
+	const push_items = (val) => {
+		if (type(val) === 'array') {
+			for (let p in val)
+				if (!isEmpty(p))
+					push(items, replace(trim('' + p), /:/g, '-'));
+		} else if (!isEmpty(val)) {
+			for (let p in split(trim('' + val), /[\s,]+/))
+				if (!isEmpty(p))
+					push(items, replace(p, /:/g, '-'));
+		}
+	};
+	push_items(ports);
+	push_items(port_ranges);
+	return length(items) ? join(',', uniq(items)) : null;
+}
+
+function normalize_client_ip(val) {
+	if (isEmpty(val))
+		return null;
+	return replace(trim(val), /\/[0-9]+$/, '');
+}
+
+function get_auto_client_ip() {
+	if (wan_status && type(wan_status['ipv4-address']) === 'array') {
+		for (let addr in wan_status['ipv4-address']) {
+			const ip = addr.address;
+			if (!validation('ip4addr', ip))
+				continue;
+
+			const octets = map(split(ip, '.'), (part) => int(part));
+			if (length(octets) !== 4)
+				continue;
+
+			const a = octets[0], b = octets[1], c = octets[2];
+			if (a === 0 || a === 10 || a === 127 || a >= 224 ||
+			    (a === 100 && b >= 64 && b <= 127) ||
+			    (a === 169 && b === 254) ||
+			    (a === 172 && b >= 16 && b <= 31) ||
+			    (a === 192 && b === 168) ||
+			    (a === 192 && b === 0 && c === 0) ||
+			    (a === 192 && b === 0 && c === 2) ||
+			    (a === 192 && b === 88 && c === 99) ||
+			    (a === 198 && (b === 18 || b === 19)) ||
+			    (a === 198 && b === 51 && c === 100) ||
+			    (a === 203 && b === 0 && c === 113))
+				continue;
+
+			return ip;
+		}
+	}
+
+	/* Optional IPv6 global unicast fallback (2000::/3) when no public IPv4 is available */
+	if (ipv6_support === '1') {
+		for (let st in [wan6_status, wan_status]) {
+			if (!st || type(st['ipv6-address']) !== 'array')
+				continue;
+			for (let addr in st['ipv6-address']) {
+				const ip6 = addr.address;
+				if (!validation('ip6addr', ip6))
+					continue;
+				const l6 = lc(ip6);
+				if (substr(l6, 0, 1) === '2' || substr(l6, 0, 1) === '3')
+					return ip6;
+			}
+		}
+	}
+
+	return null;
+}
+
+const dns_client_ip = (dns_client_subnet_mode === 'manual')
+	? normalize_client_ip(dns_client_subnet)
+	: ((dns_client_subnet_mode === 'auto') ? get_auto_client_ip() : null);
+if (dns_client_subnet_mode === 'auto' && !dns_client_ip)
+	gen_log('ECS auto mode is enabled, but WAN has no public IPv4 address.');
+
+const node_domain_set = {};
+function record_node_domain(addr) {
+	if (isEmpty(addr))
+		return;
+	const clean_addr = replace(addr, /\[|\]/g, '');
+	if (!validation('ip4addr', clean_addr) && !validation('ip6addr', clean_addr))
+		node_domain_set['full:' + clean_addr] = true;
+}
+
+const unsupported_node_types = ['anytls', 'shadowtls', 'ssh', 'tuic', 'hysteria', 'direct'];
+const unsupported_transports = ['http', 'h2', 'quic', 'kcp'];
+
+function generate_outbound(node, custom_tag, extra_sockopt) {
+	if (type(node) !== 'object' || isEmpty(node))
+		return null;
+
+	const ntype = node.type;
+	const nlabel = node.label || node['.name'] || 'unknown';
+	if (ntype in unsupported_node_types || !(ntype in ['vless', 'vmess', 'trojan', 'shadowsocks', 'hysteria2', 'wireguard', 'socks', 'http'])) {
+		gen_log(`Skipping unsupported node '${nlabel}' (type: ${ntype || 'unknown'}).`);
+		return null;
+	}
+
+	if (ntype === 'shadowsocks' && !isEmpty(node.shadowsocks_plugin)) {
+		gen_log(`Skipping Shadowsocks node '${nlabel}' with unsupported plugin '${node.shadowsocks_plugin}'.`);
+		return null;
+	}
+
+	if ((ntype in ['vless', 'vmess', 'trojan']) && !isEmpty(node.transport) && (node.transport in unsupported_transports)) {
+		gen_log(`Skipping node '${nlabel}' with unsupported transport '${node.transport}'.`);
+		return null;
+	}
+
+	record_node_domain(node.address);
+
+	const out_tag = custom_tag || ('cfg-' + node['.name'] + '-out');
+	let settings = {};
+	const has_dialer_proxy = (type(extra_sockopt) === 'object' && !isEmpty(extra_sockopt.dialerProxy));
+	const enable_fragment = (!has_dialer_proxy && node.tls_fragment === '1');
+	let stream = {
+		sockopt: {
+			mark: (!has_dialer_proxy && !enable_fragment) ? int(self_mark) : null,
+			tcpFastOpen: strToBool(node.tcp_fast_open),
+			tcpMptcp: strToBool(node.tcp_multi_path)
+		}
+	};
+
+	if (type(extra_sockopt) === 'object') {
+		if (!isEmpty(extra_sockopt.dialerProxy))
+			stream.sockopt.dialerProxy = extra_sockopt.dialerProxy;
+		if (!isEmpty(extra_sockopt.interface))
+			stream.sockopt.interface = extra_sockopt.interface;
+		if (!isEmpty(extra_sockopt.domainStrategy))
+			stream.sockopt.domainStrategy = extra_sockopt.domainStrategy;
+	}
+
+	if (enable_fragment)
+		stream.sockopt.dialerProxy = out_tag + '-frag';
+
+	switch (ntype) {
+	case 'vless':
+		settings = {
+			vnext: [{
+				address: node.address,
+				port: strToInt(node.port),
+				users: [{
+					id: node.uuid,
+					encryption: 'none',
+					flow: ((node.tls === '1' || node.tls_reality === '1') && !isEmpty(node.vless_flow)) ? node.vless_flow : null
+				}]
+			}]
+		};
+		break;
+	case 'vmess':
+		settings = {
+			vnext: [{
+				address: node.address,
+				port: strToInt(node.port),
+				users: [{
+					id: node.uuid,
+					security: node.vmess_encrypt || 'auto'
+				}]
+			}]
+		};
+		break;
+	case 'trojan':
+		settings = {
+			servers: [{
+				address: node.address,
+				port: strToInt(node.port),
+				password: node.password
+			}]
+		};
+		break;
+	case 'shadowsocks':
+		settings = {
+			servers: [{
+				address: node.address,
+				port: strToInt(node.port),
+				method: node.shadowsocks_encrypt_method,
+				password: node.password,
+				uot: (node.udp_over_tcp === '1') ? true : null,
+				UoTVersion: (node.udp_over_tcp === '1') ? (strToInt(node.udp_over_tcp_version) || 2) : null
+			}]
+		};
+		break;
+	case 'socks':
+		settings = {
+			servers: [{
+				address: node.address,
+				port: strToInt(node.port),
+				users: (!isEmpty(node.username) || !isEmpty(node.password)) ? [{
+					user: node.username || '',
+					pass: node.password || ''
+				}] : null
+			}]
+		};
+		break;
+	case 'http':
+		settings = {
+			servers: [{
+				address: node.address,
+				port: strToInt(node.port),
+				users: (!isEmpty(node.username) || !isEmpty(node.password)) ? [{
+					user: node.username || '',
+					pass: node.password || ''
+				}] : null
+			}]
+		};
+		break;
+	case 'hysteria2':
+		settings = {
+			version: 2,
+			address: node.address,
+			port: strToInt(node.port)
+		};
+		stream.network = 'hysteria';
+		stream.hysteriaSettings = {
+			version: 2,
+			auth: node.password || '',
+			up: !isEmpty(node.hysteria_up_mbps) ? `${node.hysteria_up_mbps} mbps` : null,
+			down: !isEmpty(node.hysteria_down_mbps) ? `${node.hysteria_down_mbps} mbps` : null
+		};
+		if (!isEmpty(node.hysteria_hopping_port)) {
+			const hop_ports = map(node.hysteria_hopping_port, (p) => replace('' + p, /:/g, '-'));
+			stream.hysteriaSettings.udphop = {
+				port: join(',', hop_ports),
+				interval: strToInt(node.hysteria_hop_interval) || 30
+			};
+		}
+		if (node.hysteria_obfs_type === 'salamander' && !isEmpty(node.hysteria_obfs_password)) {
+			stream.finalmask = {
+				udp: [{
+					type: 'salamander',
+					settings: {
+						password: node.hysteria_obfs_password
+					}
+				}]
+			};
+		}
+		break;
+	case 'wireguard': {
+		const wg_addr = validation('ip6addr', node.address) ? `[${node.address}]` : node.address;
+		settings = {
+			secretKey: node.wireguard_private_key,
+			address: node.wireguard_local_address,
+			peers: [{
+				publicKey: node.wireguard_peer_public_key,
+				preSharedKey: !isEmpty(node.wireguard_pre_shared_key) ? node.wireguard_pre_shared_key : null,
+				endpoint: `${wg_addr}:${node.port}`,
+				keepAlive: strToInt(node.wireguard_persistent_keepalive_interval),
+				allowedIPs: ['0.0.0.0/0', '::/0']
+			}],
+			mtu: strToInt(node.wireguard_mtu),
+			reserved: parse_int_list(node.wireguard_reserved),
+			noKernelTun: true
+		};
+		break;
+	}
+	}
+
+	/* Transport & Security for non-WireGuard nodes */
+	if (ntype !== 'wireguard') {
+		if (ntype in ['vless', 'vmess', 'trojan']) {
+			let net = node.transport;
+			if (isEmpty(net) || net === 'tcp')
+				net = 'raw';
+			else if (net === 'splithttp')
+				net = 'xhttp';
+
+			stream.network = net;
+
+			switch (net) {
+			case 'ws': {
+				let ws_path = node.ws_path || '';
+				if (!isEmpty(node.websocket_early_data) && !match(ws_path, /\?ed=/))
+					ws_path = (ws_path || '/') + `?ed=${node.websocket_early_data}`;
+				stream.wsSettings = {
+					path: !isEmpty(ws_path) ? ws_path : null,
+					host: !isEmpty(node.ws_host) ? node.ws_host : null
+				};
+				break;
+			}
+			case 'grpc':
+				stream.grpcSettings = {
+					serviceName: !isEmpty(node.grpc_servicename) ? node.grpc_servicename : null,
+					idle_timeout: strToInt(node.http_idle_timeout),
+					health_check_timeout: strToInt(node.http_ping_timeout),
+					permit_without_stream: strToBool(node.grpc_permit_without_stream)
+				};
+				break;
+			case 'httpupgrade':
+				stream.httpupgradeSettings = {
+					path: !isEmpty(node.http_path) ? node.http_path : null,
+					host: !isEmpty(node.httpupgrade_host) ? node.httpupgrade_host : null
+				};
+				break;
+			case 'xhttp': {
+				let xhttp_extra = null;
+				if (!isEmpty(node.xhttp_extra)) {
+					try {
+						xhttp_extra = json(node.xhttp_extra);
+					} catch (e) {
+						gen_log(`Node '${nlabel}' has invalid JSON in xhttp_extra; ignored.`);
+					}
+				}
+				stream.xhttpSettings = {
+					mode: !isEmpty(node.xhttp_mode) ? node.xhttp_mode : 'auto',
+					host: !isEmpty(node.xhttp_host) ? node.xhttp_host : null,
+					path: !isEmpty(node.xhttp_path) ? node.xhttp_path : null,
+					extra: xhttp_extra
+				};
+				break;
+			}
+			}
+		}
+
+		if (node.tls === '1' || ntype === 'hysteria2') {
+			if (node.tls_reality === '1') {
+				stream.security = 'reality';
+				stream.realitySettings = {
+					serverName: node.tls_sni || node.address,
+					fingerprint: !isEmpty(node.tls_utls) ? node.tls_utls : 'chrome',
+					publicKey: node.tls_reality_public_key,
+					shortId: !isEmpty(node.tls_reality_short_id) ? node.tls_reality_short_id : null
+				};
+			} else {
+				stream.security = 'tls';
+				if (node.tls_insecure === '1')
+					gen_log(`Warning: node '${nlabel}' had tls_insecure enabled, but allowInsecure was removed in Xray 26.x. Configure pinnedPeerCertSha256 / verifyPeerCertByName instead.`);
+
+				stream.tlsSettings = {
+					serverName: !isEmpty(node.tls_sni) ? node.tls_sni : (ntype === 'hysteria2' ? node.address : null),
+					alpn: !isEmpty(node.tls_alpn) ? node.tls_alpn : null,
+					fingerprint: !isEmpty(node.tls_utls) ? node.tls_utls : null,
+					minVersion: !isEmpty(node.tls_min_version) ? node.tls_min_version : null,
+					maxVersion: !isEmpty(node.tls_max_version) ? node.tls_max_version : null,
+					cipherSuites: !isEmpty(node.tls_cipher_suites) ? join(':', node.tls_cipher_suites) : null,
+					echConfigList: (node.tls_ech === '1' && !isEmpty(node.tls_ech_config)) ? node.tls_ech_config : null,
+					pinnedPeerCertSha256: !isEmpty(node.tls_cert_sha256) ? node.tls_cert_sha256 : null,
+					verifyPeerCertByName: !isEmpty(node.tls_verify_name) ? node.tls_verify_name : null
+				};
+			}
+		}
+	}
+
+	let mux = null;
+	if ((ntype in ['vless', 'vmess', 'trojan', 'shadowsocks']) && !(ntype === 'vless' && !isEmpty(node.vless_flow))) {
+		if (node.multiplex === '1') {
+			mux = {
+				enabled: true,
+				concurrency: strToInt(node.multiplex_max_streams) || 8,
+				xudpConcurrency: (node.packet_encoding === 'xudp') ? 16 : null,
+				xudpProxyUDP443: (node.packet_encoding === 'xudp') ? 'reject' : null
+			};
+		} else if (node.packet_encoding === 'xudp' && (ntype in ['vless', 'vmess'])) {
+			mux = {
+				enabled: false,
+				xudpConcurrency: 8
+			};
+		}
+	}
+
+	return {
+		tag: out_tag,
+		protocol: (ntype === 'hysteria2') ? 'hysteria' : ntype,
+		settings,
+		streamSettings: stream,
+		mux
+	};
+}
+
+function read_list_ruleset(path) {
+	const content = readfile(path);
+	if (isEmpty(content))
+		return { domains: [], ips: [] };
+
+	let domains = [], ips = [];
+	for (let raw_line in split(content, /[\r\n]/)) {
+		const line = trim(raw_line);
+		if (isEmpty(line) || substr(line, 0, 1) === '#')
+			continue;
+
+		const clean = replace(line, /[ \t]*#.*$/, '');
+		if (isEmpty(clean))
+			continue;
+
+		if (validation('ip4addr', clean) || validation('ip6addr', clean) || match(clean, /^[0-9a-fA-F:.]+\/[0-9]+$/)) {
+			push(ips, clean);
+		} else {
+			push(domains, clean);
+		}
+	}
+	return { domains, ips };
+}
+/* Helper functions end */
+
+const config = {};
+
+/* Log */
+config.log = {
+	access: 'none',
+	error: ACTUAL_RUN_DIR + '/xray-c.log',
+	loglevel: map_loglevel(log_level)
+};
+
+/* Policy (memory friendly for embedded routers) */
+config.policy = {
+	levels: {
+		'0': {
+			bufferSize: 4,
+			connIdle: strToInt(udp_timeout)
+		}
+	}
+};
+
+if (fakedns_enabled === '1') {
+	config.fakedns = [
+		{
+			ipPool: fakedns_pool_v4,
+			poolSize: fakedns_pool_size
+		}
+	];
+	if (ipv6_support === '1' && !isEmpty(fakedns_pool_v6)) {
+		push(config.fakedns, {
+			ipPool: fakedns_pool_v6,
+			poolSize: fakedns_pool_size
+		});
+	}
+}
+
+/* Inbounds */
+config.inbounds = [];
+const used_ports = {};
+function reserve_port(p, label) {
+	const pn = int(p);
+	if (used_ports[pn]) {
+		gen_log(`Port conflict detected: port ${pn} for '${label}' is already used by '${used_ports[pn]}'.`);
+		return false;
+	}
+	used_ports[pn] = label;
+	return true;
+}
+
+reserve_port(dns_port, 'dns-in');
+push(config.inbounds, {
+	tag: 'dns-in',
+	listen: '::',
+	port: int(dns_port),
+	protocol: 'tunnel',
+	settings: {
+		address: wan_dns,
+		port: 53,
+		network: 'tcp,udp'
+	}
+});
+
+reserve_port(mixed_port, 'mixed-in');
+push(config.inbounds, {
+	tag: 'mixed-in',
+	listen: '::',
+	port: int(mixed_port),
+	protocol: 'socks',
+	settings: {
+		udp: true
+	}
+});
+
+reserve_port(http_port, 'http-in');
+push(config.inbounds, {
+	tag: 'http-in',
+	listen: '::',
+	port: int(http_port),
+	protocol: 'http',
+	settings: {}
+});
+
+const sniff_enabled = true;
+const sniff_route_only = true;
+const sniff_dest_override = ['http', 'tls', 'quic'];
+reserve_port(tproxy_port, 'tproxy-in');
+push(config.inbounds, {
+	tag: 'tproxy-in',
+	listen: '::',
+	port: int(tproxy_port),
+	protocol: 'tunnel',
+	settings: {
+		network: 'tcp,udp',
+		followRedirect: true
+	},
+	streamSettings: {
+		sockopt: {
+			tproxy: 'tproxy'
+		}
+	},
+	sniffing: {
+		enabled: sniff_enabled,
+		destOverride: sniff_dest_override,
+		routeOnly: sniff_route_only
+	}
+});
+
+if (fakedns_enabled === '1' && !effective_global && reserve_port(tproxy_fake_port, 'tproxy-fake')) {
+	push(config.inbounds, {
+		tag: 'tproxy-fake',
+		listen: '::',
+		port: int(tproxy_fake_port),
+		protocol: 'tunnel',
+		settings: {
+			network: 'tcp,udp',
+			followRedirect: true
+		},
+		streamSettings: {
+			sockopt: {
+				tproxy: 'tproxy'
+			}
+		},
+		sniffing: {
+			enabled: true,
+			destOverride: ['fakedns'],
+			routeOnly: false
+		}
+	});
+}
+
+/* Outbounds & Observatory & Balancers */
+config.outbounds = [
+	{
+		tag: 'direct-out',
+		protocol: 'freedom',
+		streamSettings: {
+			sockopt: {
+				mark: int(self_mark),
+				interface: !isEmpty(default_interface) ? default_interface : null
+			}
+		}
+	},
+	{
+		tag: 'block-out',
+		protocol: 'blackhole'
+	},
+	{
+		tag: 'dns-out',
+		protocol: 'dns',
+		settings: {
+			rules: (dns_non_ip_query === 'drop')
+				? [{ qtype: '2-27,29-65535', action: 'drop' }]
+				: ((dns_non_ip_query === 'reject')
+					? [{ qtype: '2-27,29-65535', action: 'return' }]
+					: (parsed_block_types ? [{ qtype: join(',', parsed_block_types), action: 'return' }] : null))
+		},
+		streamSettings: {
+			sockopt: {
+				mark: int(self_mark)
+			}
+		}
+	}
+];
+
+const added_outbounds = {
+	'direct-out': true,
+	'block-out': true,
+	'dns-out': true
+};
+const balancer_tags = {};
+const balancers = [];
+const observatory_subjects = {};
+let obs_probe_url = 'https://www.google.com/generate_204';
+let obs_probe_interval = '180s';
+
+const node_visit_state = {}; /* 1 = visiting, 2 = visited */
+function ensure_child_outbound(node_id, custom_tag, extra_sockopt) {
+	const out_tag = custom_tag || ('cfg-' + node_id + '-out');
+	if (added_outbounds[out_tag])
+		return out_tag;
+
+	if (node_visit_state[node_id] === 1) {
+		gen_log(`Error: circular dialer_proxy dependency detected involving node '${node_id}'.`);
+		exit(1);
+	}
+
+	const node_cfg = uci.get_all(uciconfig, node_id);
+	if (isEmpty(node_cfg))
+		return null;
+
+	node_visit_state[node_id] = 1;
+
+	let merged_sockopt = (type(extra_sockopt) === 'object') ? { ...extra_sockopt } : {};
+	if (isEmpty(merged_sockopt.dialerProxy) && !isEmpty(node_cfg.dialer_proxy)) {
+		const upstream_id = node_cfg.dialer_proxy;
+		if (uci.get(uciconfig, upstream_id) === 'node') {
+			const upstream_tag = ensure_child_outbound(upstream_id);
+			if (upstream_tag)
+				merged_sockopt.dialerProxy = upstream_tag;
+		}
+	}
+
+	const out_obj = generate_outbound(node_cfg, out_tag, merged_sockopt);
+	node_visit_state[node_id] = 2;
+	if (!out_obj)
+		return null;
+
+	if (isEmpty(merged_sockopt.dialerProxy) && node_cfg.tls_fragment === '1') {
+		const frag_tag = out_tag + '-frag';
+		if (!added_outbounds[frag_tag]) {
+			push(config.outbounds, {
+				tag: frag_tag,
+				protocol: 'freedom',
+				settings: {
+					fragment: {
+						packets: !isEmpty(node_cfg.tls_fragment_packets) ? node_cfg.tls_fragment_packets : 'tlshello',
+						length: !isEmpty(node_cfg.tls_fragment_length) ? node_cfg.tls_fragment_length : '100-200',
+						interval: !isEmpty(node_cfg.tls_fragment_interval) ? node_cfg.tls_fragment_interval : '10-20'
+					}
+				},
+				streamSettings: {
+					sockopt: {
+						mark: int(self_mark),
+						interface: !isEmpty(merged_sockopt.interface) ? merged_sockopt.interface : (!isEmpty(default_interface) ? default_interface : null)
+					}
+				}
+			});
+			added_outbounds[frag_tag] = true;
+		}
+	}
+
+	push(config.outbounds, out_obj);
+	added_outbounds[out_tag] = true;
+	return out_tag;
+}
+
+function add_urltest_balancer(b_tag, node_ids, probe_url, probe_interval) {
+	if (isEmpty(node_ids))
+		return false;
+
+	let selector = [];
+	for (let nid in node_ids) {
+		const child_tag = ensure_child_outbound(nid);
+		if (child_tag) {
+			push(selector, child_tag);
+			observatory_subjects[child_tag] = true;
+		}
+	}
+	if (!length(selector))
+		return false;
+
+	if (!isEmpty(probe_url))
+		obs_probe_url = probe_url;
+	if (!isEmpty(probe_interval))
+		obs_probe_interval = strToTime(probe_interval);
+
+	push(balancers, {
+		tag: b_tag,
+		selector,
+		strategy: {
+			type: 'leastPing'
+		},
+		fallbackTag: selector[0]
+	});
+	balancer_tags[b_tag] = true;
+	return true;
+}
+
+let custom_routing_node_outbounds = {};
+let main_proxy_target = null;
+
+function resolve_routing_target(cfg) {
+	if (isEmpty(cfg))
+		return null;
+	if (type(cfg) === 'array')
+		cfg = cfg[0];
+	switch (cfg) {
+	case 'block-out':
+	case 'direct-out':
+	case 'dns-out':
+		return cfg;
+	case 'proxy-out':
+	case 'preset_main':
+	case 'preset_out_proxy':
+		return main_proxy_target || custom_routing_node_outbounds[cfg] || null;
+	default:
+		if (custom_routing_node_outbounds[cfg])
+			return custom_routing_node_outbounds[cfg];
+		if (uci.get(uciconfig, cfg) === 'node')
+			return ensure_child_outbound(cfg);
+		return null;
+	}
+}
+
+function assign_target(rule, target_tag) {
+	if (balancer_tags[target_tag])
+		rule.balancerTag = target_tag;
+	else
+		rule.outboundTag = target_tag;
+	return rule;
+}
+
+/* First resolve static routing_node entries, then dialerProxy chain references */
+uci.foreach(uciconfig, uciroutingnode, (cfg) => {
+	if (cfg.enabled !== '1')
+		return;
+
+	if (cfg.node === 'urltest') {
+		const b_tag = 'cfg-' + cfg['.name'] + '-out';
+		if (add_urltest_balancer(b_tag, cfg.urltest_nodes, cfg.urltest_url, cfg.urltest_interval))
+			custom_routing_node_outbounds[cfg['.name']] = b_tag;
+	} else {
+		let extra_sockopt = {
+			interface: cfg.bind_interface,
+			domainStrategy: map_sockopt_strategy(cfg.domain_strategy)
+		};
+		if (!isEmpty(cfg.outbound)) {
+			const dial_target = (cfg.outbound === 'urltest') ? null : ('cfg-' + (uci.get(uciconfig, cfg.outbound, 'node') || cfg.outbound) + '-out');
+			if (dial_target && dial_target !== 'direct-out' && dial_target !== 'block-out')
+				extra_sockopt.dialerProxy = dial_target;
+		}
+		const out_tag = ensure_child_outbound(cfg.node, null, extra_sockopt);
+		if (out_tag)
+			custom_routing_node_outbounds[cfg['.name']] = out_tag;
+	}
+});
+
+/* Resolve main proxy node pool and optional multi-node load balancer */
+const raw_proxy_nodes = uci.get(uciconfig, ucimain, 'proxy_nodes');
+let main_node_ids = [];
+if (type(raw_proxy_nodes) === 'array') {
+	for (let nid in raw_proxy_nodes)
+		if (!isEmpty(nid) && uci.get(uciconfig, nid) === 'node' && index(main_node_ids, nid) === -1)
+			push(main_node_ids, nid);
+} else if (!isEmpty(raw_proxy_nodes)) {
+	for (let nid in split(trim('' + raw_proxy_nodes), /[\s,]+/))
+		if (!isEmpty(nid) && uci.get(uciconfig, nid) === 'node' && index(main_node_ids, nid) === -1)
+			push(main_node_ids, nid);
+}
+
+if (!length(main_node_ids)) {
+	const fallback_id = uci.get(uciconfig, ucimain, 'main_node') || uci.get(uciconfig, 'preset_main', 'node');
+	if (!isEmpty(fallback_id) && uci.get(uciconfig, fallback_id) === 'node')
+		push(main_node_ids, fallback_id);
+}
+
+if (!length(main_node_ids)) {
+	uci.foreach(uciconfig, 'node', (ncfg) => {
+		if (!length(main_node_ids) && ncfg.enabled !== '0' && !isEmpty(ncfg.type))
+			push(main_node_ids, ncfg['.name']);
+	});
+}
+
+if (balancer_strategy !== 'disabled' && length(main_node_ids) > 1) {
+	const selector = [];
+	for (let nid in main_node_ids) {
+		const child_tag = ensure_child_outbound(nid);
+		if (child_tag) {
+			push(selector, child_tag);
+			if (balancer_strategy === 'leastPing')
+				observatory_subjects[child_tag] = true;
+		}
+	}
+	if (length(selector) > 1) {
+		if (balancer_strategy === 'leastPing') {
+			obs_probe_url = balancer_probe_url;
+			obs_probe_interval = strToTime(balancer_probe_interval);
+		}
+		push(balancers, {
+			tag: 'main-proxy-balancer',
+			selector,
+			strategy: {
+				type: balancer_strategy
+			},
+			fallbackTag: selector[0]
+		});
+		balancer_tags['main-proxy-balancer'] = true;
+		main_proxy_target = 'main-proxy-balancer';
+	} else if (length(selector)) {
+		main_proxy_target = selector[0];
+	}
+} else if (length(main_node_ids)) {
+	main_proxy_target = ensure_child_outbound(main_node_ids[0]);
+}
+
+if (!main_proxy_target)
+	main_proxy_target = custom_routing_node_outbounds['preset_main'] || custom_routing_node_outbounds['preset_out_proxy'] || null;
+if (!main_proxy_target) {
+	for (let k in keys(custom_routing_node_outbounds)) {
+		const cand = custom_routing_node_outbounds[k];
+		if (cand && cand !== 'direct-out' && cand !== 'block-out') {
+			main_proxy_target = cand;
+			break;
+		}
+	}
+}
+
+/* Pre-register routing_rule outbounds (hostnames -> dns-direct-nodes) and collect dedicated NFT node targets */
+let nft_custom_outbound_ids = [];
+uci.foreach(uciconfig, uciroutingrule, (rcfg) => {
+	if (rcfg.enabled !== '1')
+		return;
+	if (rcfg.action === 'route' && !isEmpty(rcfg.outbound))
+		resolve_routing_target(rcfg.outbound);
+	if (rcfg.engine === 'nft' && rcfg.action !== 'reject' && !isEmpty(rcfg.outbound) && !(rcfg.outbound in ['direct-out', 'block-out', 'proxy-out', 'preset_main', 'preset_out_proxy'])) {
+		if (index(nft_custom_outbound_ids, rcfg.outbound) === -1)
+			push(nft_custom_outbound_ids, rcfg.outbound);
+	}
+});
+nft_custom_outbound_ids = sort(uniq(nft_custom_outbound_ids));
+
+const nft_proxy_target = main_proxy_target;
+const global_proxy_target = main_proxy_target;
+
+const lan_host_rules = [];
+if (!effective_global && nft_proxy_target && reserve_port(int(tproxy_port) + 3, 'tproxy-nft-proxy')) {
+	push(config.inbounds, {
+		tag: 'tproxy-nft-proxy',
+		listen: '::',
+		port: int(tproxy_port) + 3,
+		protocol: 'tunnel',
+		settings: {
+			network: 'tcp,udp',
+			followRedirect: true
+		},
+		streamSettings: {
+			sockopt: {
+				tproxy: 'tproxy'
+			}
+		},
+		sniffing: {
+			enabled: sniff_enabled,
+			destOverride: sniff_dest_override,
+			routeOnly: sniff_route_only
+		}
+	});
+
+	push(lan_host_rules, assign_target({ inboundTag: ['tproxy-nft-proxy'] }, nft_proxy_target));
+}
+
+const nft_node_port_map = {};
+if (!effective_global) {
+	for (let idx = 0; idx < length(nft_custom_outbound_ids) && idx < 14; idx++) {
+		const out_id = nft_custom_outbound_ids[idx];
+		const target_tag = resolve_routing_target(out_id);
+		if (!target_tag)
+			continue;
+
+		const nft_port = int(tproxy_port) + 4 + idx;
+		const nft_tag = 'tproxy-nft-node-' + out_id;
+		if (!reserve_port(nft_port, nft_tag))
+			continue;
+
+		nft_node_port_map[out_id] = nft_port;
+		push(config.inbounds, {
+			tag: nft_tag,
+			listen: '::',
+			port: nft_port,
+			protocol: 'tunnel',
+			settings: {
+				network: 'tcp,udp',
+				followRedirect: true
+			},
+			streamSettings: {
+				sockopt: {
+					tproxy: 'tproxy'
+				}
+			},
+			sniffing: {
+				enabled: sniff_enabled,
+				destOverride: sniff_dest_override,
+				routeOnly: sniff_route_only
+			}
+		});
+
+		push(lan_host_rules, assign_target({ inboundTag: [nft_tag] }, target_tag));
+	}
+}
+
+/* Per-device dedicated outbound inbounds (lan_host mode='outbound': split by default, or global when outbound_global='1') */
+let lan_host_split_ids = [];
+let lan_host_global_ids = [];
+uci.foreach(uciconfig, 'lan_host', (cfg) => {
+	if (cfg.enabled === '1' && cfg.mode === 'outbound' && (!isEmpty(cfg.target) || !isEmpty(cfg.macaddr)) && !isEmpty(cfg.outbound)) {
+		if (cfg.outbound_global === '1') {
+			if (index(lan_host_global_ids, cfg.outbound) === -1)
+				push(lan_host_global_ids, cfg.outbound);
+		} else {
+			if (index(lan_host_split_ids, cfg.outbound) === -1)
+				push(lan_host_split_ids, cfg.outbound);
+		}
+	}
+});
+lan_host_split_ids = sort(uniq(lan_host_split_ids));
+lan_host_global_ids = sort(uniq(lan_host_global_ids));
+const dev_outbound_port_map = {};
+const dev_outbound_global_port_map = {};
+const lan_host_split_targets = [];
+let next_dev_port = 5350;
+
+function add_dev_tproxy_inbound(dev_tag, dev_port) {
+	if (!reserve_port(dev_port, dev_tag))
+		return false;
+	push(config.inbounds, {
+		tag: dev_tag,
+		listen: '::',
+		port: dev_port,
+		protocol: 'tunnel',
+		settings: {
+			network: 'tcp,udp',
+			followRedirect: true
+		},
+		streamSettings: {
+			sockopt: {
+				tproxy: 'tproxy'
+			}
+		},
+		sniffing: {
+			enabled: sniff_enabled,
+			destOverride: sniff_dest_override,
+			routeOnly: sniff_route_only
+		}
+	});
+	return true;
+}
+
+for (let out_id in lan_host_split_ids) {
+	const target_tag = resolve_routing_target(out_id);
+	if (!target_tag)
+		continue;
+	const dev_port = next_dev_port++;
+	const dev_tag = 'lan-tproxy-s-' + out_id;
+	if (!add_dev_tproxy_inbound(dev_tag, dev_port))
+		continue;
+	dev_outbound_port_map[out_id] = dev_port;
+	push(lan_host_split_targets, { tag: dev_tag, target: target_tag });
+}
+
+for (let out_id in lan_host_global_ids) {
+	const target_tag = resolve_routing_target(out_id);
+	if (!target_tag)
+		continue;
+	const dev_port = next_dev_port++;
+	const dev_tag = 'lan-tproxy-g-' + out_id;
+	if (!add_dev_tproxy_inbound(dev_tag, dev_port))
+		continue;
+	dev_outbound_global_port_map[out_id] = dev_port;
+	push(lan_host_rules, assign_target({ inboundTag: [dev_tag] }, target_tag));
+}
+
+/* Built-in ruleset map */
+const ruleset_map = {};
+uci.foreach(uciconfig, uciruleset, (cfg) => {
+	if (cfg.enabled !== '1')
+		return;
+
+	if (cfg.type && cfg.type !== 'local') {
+		gen_log(`Skipping non-local ruleset '${cfg.label || cfg['.name']}' (unsupported remote type).`);
+		return;
+	}
+
+	if (cfg.format === 'dat') {
+		if (isEmpty(cfg.path) || isEmpty(cfg.tags))
+			return;
+		let domains = [], ips = [];
+		const is_geoip_file = !!match(cfg.path, /geoip/i);
+		const tags = (type(cfg.tags) === 'array') ? cfg.tags : [cfg.tags];
+		for (let t in tags) {
+			if (isEmpty(t))
+				continue;
+			if (match(t, /^geoip:/)) {
+				push(ips, `ext:${cfg.path}:${substr(t, 6)}`);
+			} else if (match(t, /^geosite:/)) {
+				push(domains, `ext:${cfg.path}:${substr(t, 8)}`);
+			} else if (is_geoip_file) {
+				push(ips, `ext:${cfg.path}:${t}`);
+			} else {
+				push(domains, `ext:${cfg.path}:${t}`);
+			}
+		}
+		ruleset_map[cfg['.name']] = { domains, ips };
+	} else if (cfg.format === 'list') {
+		if (isEmpty(cfg.path))
+			return;
+		ruleset_map[cfg['.name']] = read_list_ruleset(cfg.path);
+	} else {
+		gen_log(`Skipping unsupported ruleset '${cfg.label || cfg['.name']}' (format: ${cfg.format}).`);
+	}
+});
+
+/* Parse static DNS hosts before scanning DNS server domains */
+const parsed_static_hosts = {
+	'healthcheck.homeproxy.internal': '127.0.0.1'
+};
+const static_host_lines = (type(dns_static_hosts) === 'array') ? dns_static_hosts : split('' + dns_static_hosts, /[\r\n]/);
+for (let raw_line in static_host_lines) {
+	const line = trim(raw_line);
+	if (isEmpty(line) || substr(line, 0, 1) === '#')
+		continue;
+
+	const tokens = filter(split(line, /[ \t,]+/), (t) => !isEmpty(t));
+	if (length(tokens) >= 2) {
+		const key = tokens[0];
+		const vals = slice(tokens, 1);
+		parsed_static_hosts[key] = (length(vals) === 1) ? vals[0] : vals;
+	}
+}
+
+/* Collect DNS server hostnames before building dns-direct-nodes to avoid resolution loops */
+uci.foreach(uciconfig, ucidnsserver, (cfg) => {
+	if (cfg.enabled === '1' && !isEmpty(cfg.server)) {
+		const raw_srv = trim('' + cfg.server);
+		if (raw_srv === 'local' || raw_srv === 'wan' || raw_srv === 'localhost')
+			return;
+		const parsed_u = match(raw_srv, /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//) ? parse_url(raw_srv) : null;
+		const srv_host = (parsed_u && !isEmpty(parsed_u.hostname)) ? parsed_u.hostname : raw_srv;
+		const clean_srv = replace(srv_host, /[\[\]]/g, '');
+		if (!parsed_static_hosts[clean_srv] && !parsed_static_hosts['full:' + clean_srv])
+			record_node_domain(clean_srv);
+	}
+});
+
+/* DNS Configuration & Internal DNS Routing Rules */
+config.dns = {
+	tag: 'dns_internal',
+	queryStrategy: map_dns_strategy(dns_default_strategy),
+	disableCache: strToBool(dns_disable_cache),
+	serveStale: strToBool(dns_disable_cache_expire),
+	serveExpiredTTL: (dns_disable_cache_expire === '1') ? 86400 : null,
+	hosts: parsed_static_hosts,
+	servers: []
+};
+
+const dns_route_rules = [];
+const node_domains_arr = keys(node_domain_set);
+
+/* Always resolve proxy server & DNS server hostnames directly via WAN DNS first to prevent DNS loops */
+if (length(node_domains_arr)) {
+	push(config.dns.servers, {
+		tag: 'dns-direct-nodes',
+		address: wan_dns,
+		port: 53,
+		domains: node_domains_arr,
+		clientIp: dns_client_ip,
+		finalQuery: true,
+		skipFallback: true
+	});
+	push(dns_route_rules, {
+		inboundTag: ['dns-direct-nodes'],
+		outboundTag: 'direct-out'
+	});
+}
+
+const dns_servers_map = {
+	'default-dns': {
+		addr_obj: { address: wan_dns, port: 53 },
+		outbound: 'direct-out'
+	},
+	'system-dns': {
+		addr_obj: { address: wan_dns, port: 53 },
+		outbound: 'direct-out'
+	}
+};
+
+/* Auto-detect whether a Fallback DNS server itself should be queried via direct-out, proxy-out, or Xray's own routing table */
+function detect_dns_outbound(raw_host) {
+	if (isEmpty(raw_host))
+		return 'direct-out';
+	let h = lc(trim('' + raw_host));
+	if (h === 'local' || h === 'wan' || h === 'localhost')
+		return 'direct-out';
+	const pu = match(h, /^[a-z0-9+.-]+:\/\//) ? parse_url(h) : null;
+	if (pu && !isEmpty(pu.hostname))
+		h = lc(pu.hostname);
+	h = replace(h, /[\[\]]/g, '');
+
+	/* Private / loopback IPv4 & IPv6 */
+	if (validation('ip4addr', h)) {
+		const o = map(split(h, '.'), (x) => int(x));
+		if (o[0] === 0 || o[0] === 10 || o[0] === 127 ||
+		    (o[0] === 100 && o[1] >= 64 && o[1] <= 127) ||
+		    (o[0] === 169 && o[1] === 254) ||
+		    (o[0] === 172 && o[1] >= 16 && o[1] <= 31) ||
+		    (o[0] === 192 && o[1] === 168))
+			return 'direct-out';
+	} else if (validation('ip6addr', h)) {
+		if (h === '::1' || match(h, /^(fc|fd|fe8|fe9|fea|feb)/))
+			return 'direct-out';
+	}
+
+	/* Well-known domestic / regional direct DNS servers */
+	const domestic_dns = [
+		'223.5.5.5', '223.6.6.6', '119.29.29.29', '119.28.28.28', '1.12.12.12', '120.53.53.53',
+		'114.114.114.114', '114.114.115.115', '180.76.76.76', '1.2.4.8', '210.2.4.8',
+		'dns.alidns.com', 'doh.pub', 'sm2.doh.pub', 'doh.360.cn', 'dns.pub',
+		'77.88.8.8', '77.88.8.1', '77.88.8.88', 'dns.yandex.ru', 'common.dot.dns.yandex.net',
+		'178.22.122.100', '185.51.200.2'
+	];
+	if (h in domestic_dns)
+		return 'direct-out';
+
+	/* Well-known overseas / foreign DNS servers */
+	const foreign_dns = [
+		'8.8.8.8', '8.8.4.4', 'dns.google', 'dns.google.com',
+		'1.1.1.1', '1.0.0.1', 'cloudflare-dns.com', 'mozilla.cloudflare-dns.com', 'one.one.one.one',
+		'9.9.9.9', '149.112.112.112', '9.9.9.11', '149.112.112.11', 'dns.quad9.net', 'dns11.quad9.net',
+		'94.140.14.14', '94.140.15.15', 'dns.adguard-dns.com', 'dns.adguard.com',
+		'208.67.222.222', '208.67.220.220', 'dns.opendns.com', 'doh.opendns.com',
+		'dns.nextdns.io', 'freedns.controld.com'
+	];
+	if (h in foreign_dns)
+		return 'proxy-out';
+
+	/* Unknown custom DNS: let Xray's own routing table (geoip/geosite + final rule) route the DNS query */
+	return 'xray-route';
+}
+
+/* Determine final routing rule outbound early so empty Fallback DNS knows its default */
+let final_rule_outbound = 'proxy-out';
+const final_rcfg = uci.get_all(uciconfig, 'rule_xray_final');
+if (type(final_rcfg) === 'object' && final_rcfg.enabled === '1' && !isEmpty(final_rcfg.outbound) && final_rcfg.outbound !== 'auto')
+	final_rule_outbound = resolve_routing_target(final_rcfg.outbound) || 'proxy-out';
+
+uci.foreach(uciconfig, ucidnsserver, (cfg) => {
+	if (cfg.enabled !== '1')
+		return;
+
+	const is_fallback_srv = (cfg['.name'] === 'preset_dns_fallback');
+	let host = cfg.server;
+	let port = cfg.server_port;
+	let raw_addr;
+	if (isEmpty(host)) {
+		if (is_fallback_srv && cfg.outbound === 'proxy-out') {
+			raw_addr = 'https://8.8.8.8/dns-query';
+			host = '8.8.8.8';
+		} else {
+			raw_addr = 'local';
+		}
+	} else if (host === 'wan' || host === 'local' || host === 'localhost') {
+		raw_addr = 'local';
+	} else if (match(host, /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//)) {
+		raw_addr = host;
+	} else if (cfg.type === 'https') {
+		const h = validation('ip6addr', replace(host, /[\[\]]/g, '')) ? `[${replace(host, /[\[\]]/g, '')}]` : host;
+		const pp = (port && port !== '443') ? `:${port}` : '';
+		const p = !isEmpty(cfg.path) ? (match(cfg.path, /^\//) ? cfg.path : `/${cfg.path}`) : '/dns-query';
+		raw_addr = `https://${h}${pp}${p}`;
+	} else if (cfg.type === 'tcp') {
+		const h = validation('ip6addr', replace(host, /[\[\]]/g, '')) ? `[${replace(host, /[\[\]]/g, '')}]` : host;
+		raw_addr = `tcp://${h}${port ? ':' + port : ''}`;
+	} else {
+		raw_addr = host;
+	}
+
+	let addr_obj = format_dns_obj(raw_addr, 'udp');
+	if (raw_addr !== 'local' && cfg.type === 'udp' && !isEmpty(port))
+		addr_obj.port = strToInt(port) || 53;
+
+	let out_target;
+	if (cfg['.name'] === 'preset_dns_proxy' || cfg['.name'] === 'preset_dns_overseas') {
+		out_target = resolve_routing_target('proxy-out') || 'direct-out';
+	} else if (is_fallback_srv && (isEmpty(cfg.outbound) || cfg.outbound === 'auto')) {
+		const detected = detect_dns_outbound(raw_addr === 'local' ? 'local' : host);
+		out_target = (detected === 'xray-route') ? 'xray-route' : (resolve_routing_target(detected) || 'direct-out');
+	} else {
+		out_target = resolve_routing_target(cfg.outbound) || 'direct-out';
+	}
+	dns_servers_map[cfg['.name']] = {
+		addr_obj,
+		outbound: out_target
+	};
+});
+
+function load_inline_rule_sources(cfg) {
+	const domains = [];
+	const ips = [];
+	const urls = (type(cfg.rule_list_url) === 'array') ? cfg.rule_list_url : (!isEmpty(cfg.rule_list_url) ? [cfg.rule_list_url] : []);
+	for (let raw_u in urls) {
+		const u = trim('' + raw_u);
+		if (isEmpty(u))
+			continue;
+		const cache_path = `${HP_DIR}/ruleset/sub_${md5(u)}.list`;
+		if (access(cache_path)) {
+			const parsed = read_list_ruleset(cache_path);
+			for (let d in parsed.domains) push(domains, d);
+			for (let ip in parsed.ips) push(ips, ip);
+		}
+	}
+	if (!isEmpty(cfg.rule_list_path)) {
+		const lp = trim('' + cfg.rule_list_path);
+		if (match(lp, /\.dat$/i)) {
+			const is_geoip_file = !!match(lp, /geoip/i);
+			const tags = (type(cfg.rule_dat_tags) === 'array') ? cfg.rule_dat_tags : (!isEmpty(cfg.rule_dat_tags) ? [cfg.rule_dat_tags] : []);
+			for (let raw_t in tags) {
+				const t = trim('' + raw_t);
+				if (isEmpty(t))
+					continue;
+				if (match(t, /^geoip:/))
+					push(ips, `ext:${lp}:${substr(t, 6)}`);
+				else if (match(t, /^geosite:/))
+					push(domains, `ext:${lp}:${substr(t, 8)}`);
+				else if (is_geoip_file)
+					push(ips, `ext:${lp}:${t}`);
+				else
+					push(domains, `ext:${lp}:${t}`);
+			}
+		} else if (access(lp)) {
+			const parsed = read_list_ruleset(lp);
+			for (let d in parsed.domains) push(domains, d);
+			for (let ip in parsed.ips) push(ips, ip);
+		}
+	}
+	return { domains, ips };
+}
+
+function extract_rule_domains(cfg) {
+	let domains = [];
+	const raw_domains = (type(cfg.domains) === 'array') ? cfg.domains : (!isEmpty(cfg.domains) ? [cfg.domains] : []);
+	for (let raw_d in raw_domains) {
+		const d = trim('' + raw_d);
+		if (isEmpty(d))
+			continue;
+		if (substr(d, 0, 8) === 'geosite:' || substr(d, 0, 7) === 'domain:' || substr(d, 0, 5) === 'full:' || substr(d, 0, 7) === 'regexp:')
+			push(domains, d);
+		else if (substr(d, 0, 8) === 'keyword:')
+			push(domains, substr(d, 8));
+		else
+			push(domains, `domain:${d}`);
+	}
+	for (let d in (cfg.domain || [])) push(domains, `full:${d}`);
+	for (let d in (cfg.domain_suffix || [])) push(domains, `domain:${d}`);
+	for (let d in (cfg.domain_keyword || [])) push(domains, d);
+	for (let d in (cfg.domain_regex || [])) push(domains, `regexp:${d}`);
+	for (let gs in (cfg.geosite || [])) push(domains, `geosite:${gs}`);
+	for (let rs in (cfg.rule_set || [])) {
+		if (ruleset_map[rs])
+			for (let d in ruleset_map[rs].domains)
+				push(domains, d);
+	}
+	const inline_src = load_inline_rule_sources(cfg);
+	for (let d in inline_src.domains)
+		push(domains, d);
+	return uniq(domains);
+}
+
+const direct_dns_key = dns_servers_map['preset_dns_direct'] ? 'preset_dns_direct'
+	: (dns_servers_map['preset_dns_china'] ? 'preset_dns_china' : 'default-dns');
+const proxy_dns_key = dns_servers_map['preset_dns_proxy'] ? 'preset_dns_proxy'
+	: (dns_servers_map['preset_dns_overseas'] ? 'preset_dns_overseas' : 'default-dns');
+const fallback_dns_key = dns_servers_map['preset_dns_fallback'] ? 'preset_dns_fallback' : null;
+let resolved_default_dns_key = dns_default_server;
+if (fallback_dns_key && (resolved_default_dns_key === 'preset_dns_fallback' || !dns_servers_map[resolved_default_dns_key])) {
+	resolved_default_dns_key = fallback_dns_key;
+} else if (!dns_servers_map[resolved_default_dns_key]) {
+	if (resolved_default_dns_key === 'preset_dns_proxy')
+		resolved_default_dns_key = proxy_dns_key;
+	else if (resolved_default_dns_key === 'preset_dns_direct')
+		resolved_default_dns_key = direct_dns_key;
+	else
+		resolved_default_dns_key = 'default-dns';
+}
+
+const def_srv = dns_servers_map[resolved_default_dns_key] || dns_servers_map['default-dns'];
+const def_is_proxy = (def_srv.outbound === 'xray-route')
+	? (final_rule_outbound !== 'direct-out')
+	: (def_srv.outbound !== 'direct-out');
+
+let dns_rule_idx = 0;
+let direct_dns_servers = [], direct_dns_route_rules = [];
+let proxy_dns_servers = [], proxy_dns_route_rules = [];
+uci.foreach(uciconfig, uciroutingrule, (cfg) => {
+	if (cfg.enabled !== '1' || cfg.engine === 'nft')
+		return;
+
+	const domains = extract_rule_domains(cfg);
+	if (!length(domains))
+		return;
+
+	const dns_mode = cfg.dns_server || 'auto';
+	if (dns_mode === 'none')
+		return;
+
+	const has_l4_filter = !isEmpty(format_port_spec(cfg.port, cfg.port_range)) ||
+		!isEmpty(format_port_spec(cfg.source_port, cfg.source_port_range)) ||
+		!isEmpty(cfg.network) || !isEmpty(cfg.protocol);
+	const is_reject = (cfg.action === 'reject' || cfg.outbound === 'block-out');
+	const target = is_reject ? 'block-out' : (resolve_routing_target(cfg.outbound) || 'direct-out');
+
+	if (dns_mode === 'reject' || (dns_mode === 'auto' && is_reject && !has_l4_filter)) {
+		for (let d in domains)
+			config.dns.hosts[d] = '#3';
+		return;
+	}
+	if (dns_mode === 'auto' && is_reject && has_l4_filter)
+		return;
+
+	let srv_key;
+	if (dns_mode === 'auto')
+		srv_key = (target === 'direct-out') ? direct_dns_key : proxy_dns_key;
+	else if (dns_mode === 'preset_dns_fallback')
+		srv_key = resolved_default_dns_key;
+	else if (dns_mode === 'preset_dns_direct' || dns_mode === 'preset_dns_china')
+		srv_key = direct_dns_key;
+	else if (dns_mode === 'preset_dns_proxy' || dns_mode === 'preset_dns_overseas')
+		srv_key = proxy_dns_key;
+	else
+		srv_key = dns_servers_map[dns_mode] ? dns_mode : 'default-dns';
+
+	const srv_info = dns_servers_map[srv_key] || dns_servers_map['default-dns'];
+	/* Only enable expectedIPs anti-poisoning fallback when Fallback DNS resolves via proxy (clean overseas DNS) */
+	const use_fallback = (srv_info.outbound === 'direct-out') && (cfg.dns_fallback === '1') && def_is_proxy;
+	const is_proxy_dns = (srv_info.outbound !== 'direct-out');
+	/* Proxy DNS strictly never sends ECS; Direct DNS and explicit Fallback DNS carry ECS */
+	const send_ecs = (srv_key === 'preset_dns_fallback' || dns_mode === 'preset_dns_fallback')
+		? true
+		: (srv_info.outbound === 'direct-out');
+
+	let fallback_expected_ips = null;
+	if (use_fallback) {
+		const raw_exp = cfg.dns_expected_geoip;
+		const exp_tags = (type(raw_exp) === 'array') ? raw_exp : (!isEmpty(raw_exp) ? [raw_exp] : []);
+		if (length(exp_tags)) {
+			fallback_expected_ips = [...map(exp_tags, (t) => (index('' + t, ':') !== -1) ? ('' + t) : `geoip:${t}`), 'geoip:private'];
+		} else {
+			fallback_expected_ips = ['geoip:cn', 'geoip:private'];
+		}
+	}
+
+	dns_rule_idx++;
+	const srv_tag = `dns-rule-${dns_rule_idx}-${srv_key}`;
+	let srv_obj = {
+		...srv_info.addr_obj,
+		tag: srv_tag,
+		domains,
+		queryStrategy: (is_proxy_dns && dns_proxy_ipv4_only) ? 'UseIPv4' : null,
+		clientIp: send_ecs ? dns_client_ip : null,
+		expectedIPs: fallback_expected_ips,
+		finalQuery: !use_fallback,
+		skipFallback: true
+	};
+	const rule_obj = (srv_info.outbound !== 'xray-route') ? assign_target({ inboundTag: [srv_tag] }, srv_info.outbound) : null;
+	if (fakedns_enabled === '1') {
+		if (srv_info.outbound === 'direct-out') {
+			push(direct_dns_servers, srv_obj);
+			if (rule_obj) push(direct_dns_route_rules, rule_obj);
+		} else {
+			push(proxy_dns_servers, srv_obj);
+			if (rule_obj) push(proxy_dns_route_rules, rule_obj);
+		}
+	} else {
+		push(config.dns.servers, srv_obj);
+		if (rule_obj) push(dns_route_rules, rule_obj);
+	}
+});
+
+if (fakedns_enabled === '1') {
+	for (let s in direct_dns_servers)
+		push(config.dns.servers, s);
+	for (let r in direct_dns_route_rules)
+		push(dns_route_rules, r);
+
+	let fake_doms = [];
+	const raw_fakedns_domains = (type(fakedns_domains) === 'array') ? fakedns_domains : (isEmpty(fakedns_domains) ? [] : [fakedns_domains]);
+	for (let fd in raw_fakedns_domains) {
+		const s = trim('' + fd);
+		if (isEmpty(s))
+			continue;
+		if (match(s, /^(full|domain|regexp|geosite|ext):/))
+			push(fake_doms, s);
+		else
+			push(fake_doms, `domain:${s}`);
+	}
+
+	push(config.dns.servers, {
+		address: 'fakedns',
+		domains: length(fake_doms) ? fake_doms : null,
+		skipFallback: true
+	});
+
+	for (let s in proxy_dns_servers)
+		push(config.dns.servers, s);
+	for (let r in proxy_dns_route_rules)
+		push(dns_route_rules, r);
+}
+
+/* Catch-all Fallback DNS server at the end (always carries ECS when configured) */
+const def_tag = 'dns-default-' + (resolved_default_dns_key || 'default-dns');
+push(config.dns.servers, {
+	...def_srv.addr_obj,
+	tag: def_tag,
+	queryStrategy: (def_is_proxy && dns_proxy_ipv4_only) ? 'UseIPv4' : null,
+	clientIp: dns_client_ip
+});
+if (def_srv.outbound !== 'xray-route')
+	push(dns_route_rules, assign_target({ inboundTag: [def_tag] }, def_srv.outbound));
+
+if (isEmpty(config.dns.hosts))
+	config.dns.hosts = null;
+
+/* Observatory */
+const obs_arr = keys(observatory_subjects);
+if (length(obs_arr)) {
+	config.observatory = {
+		subjectSelector: obs_arr,
+		probeURL: obs_probe_url,
+		probeInterval: obs_probe_interval,
+		enableConcurrency: true
+	};
+}
+
+/* Routing Rules */
+let rules = [
+	{
+		inboundTag: ['dns-in'],
+		outboundTag: 'dns-out'
+	}
+];
+
+for (let dr in dns_route_rules)
+	push(rules, dr);
+
+let has_ip_or_source_rules = false;
+
+for (let lhr in lan_host_rules)
+	push(rules, lhr);
+
+let force_proxy_domains = [];
+uci.foreach(uciconfig, uciroutingrule, (cfg) => {
+	if (cfg.enabled !== '1' || cfg.engine === 'nft')
+		return;
+
+	let target = 'direct-out';
+	if (cfg.action === 'reject' || cfg.outbound === 'block-out')
+		target = 'block-out';
+	else if (cfg.action === 'route') {
+		if (cfg.outbound === 'auto')
+			target = def_is_proxy ? (resolve_routing_target('proxy-out') || 'direct-out') : 'direct-out';
+		else
+			target = resolve_routing_target(cfg.outbound);
+		if (isEmpty(target))
+			return;
+	} else {
+		gen_log(`Skipping routing_rule '${cfg.label || cfg['.name']}' with unsupported action '${cfg.action}'.`);
+		return;
+	}
+
+	let domains = extract_rule_domains(cfg);
+
+	/* K1: collect explicit pure domains (domain:/full:, never geosite) routed to proxy/node */
+	if (!effective_global && target !== 'direct-out' && target !== 'block-out') {
+		for (let d in domains) {
+			if (substr(d, 0, 7) === 'domain:') {
+				const bare = substr(d, 7);
+				if (match(bare, /^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/))
+					push(force_proxy_domains, lc(bare));
+			} else if (substr(d, 0, 5) === 'full:') {
+				const bare = substr(d, 5);
+				if (match(bare, /^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/))
+					push(force_proxy_domains, lc(bare));
+			}
+		}
+	}
+
+	let ips = [];
+	for (let ip in (cfg.ip_cidr || [])) push(ips, ip);
+	if (cfg.ip_is_private === '1') push(ips, 'geoip:private');
+	for (let gi in (cfg.geoip || [])) push(ips, `geoip:${gi}`);
+
+	for (let rs in (cfg.rule_set || [])) {
+		if (ruleset_map[rs]) {
+			for (let ip in ruleset_map[rs].ips)
+				push(ips, ip);
+		}
+	}
+	const inline_src = load_inline_rule_sources(cfg);
+	for (let ip in inline_src.ips)
+		push(ips, ip);
+
+	let sources = [];
+	for (let sip in (cfg.source_ip_cidr || [])) push(sources, sip);
+	if (cfg.source_ip_is_private === '1') push(sources, 'geoip:private');
+
+	const dst_port = format_port_spec(cfg.port, cfg.port_range);
+	const src_port = format_port_spec(cfg.source_port, cfg.source_port_range);
+
+	let protos = null;
+	if (!isEmpty(cfg.protocol)) {
+		let p_arr = filter(cfg.protocol, (p) => (p in ['http', 'tls', 'quic', 'bittorrent']));
+		if (length(p_arr))
+			protos = p_arr;
+	}
+
+	if (length(ips) || length(sources))
+		has_ip_or_source_rules = true;
+
+	let base_rule = {
+		source: length(sources) ? sources : null,
+		port: dst_port,
+		sourcePort: src_port,
+		network: !isEmpty(cfg.network) ? cfg.network : null,
+		protocol: protos
+	};
+
+	const emit_rule_obj = (obj) => {
+		const is_main_proxy_rule = (target === main_proxy_target && target !== 'direct-out' && target !== 'block-out');
+		if (is_main_proxy_rule && length(lan_host_split_targets)) {
+			for (let st in lan_host_split_targets)
+				push(rules, assign_target({ ...obj, inboundTag: [st.tag] }, st.target));
+		}
+		push(rules, assign_target(obj, target));
+	};
+
+	/* Xray combines domain and ip within one rule with AND; split into two rules to preserve OR semantics */
+	if (length(domains) && length(ips)) {
+		emit_rule_obj({ ...base_rule, domain: domains });
+		emit_rule_obj({ ...base_rule, ip: ips });
+	} else if (length(domains)) {
+		emit_rule_obj({ ...base_rule, domain: domains });
+	} else if (length(ips)) {
+		emit_rule_obj({ ...base_rule, ip: ips });
+	} else {
+		emit_rule_obj(base_rule);
+	}
+});
+
+/* Explicit safety fallback rule (hit only if user removes all final 0-65535 rules) */
+push(rules, assign_target({
+	network: 'tcp,udp'
+}, 'direct-out'));
+
+config.routing = {
+	domainStrategy: map_routing_strategy(domain_strategy, def_is_proxy),
+	balancers: length(balancers) ? balancers : null,
+	rules
+};
+
+if (effective_global) {
+	if (forced_global)
+		gen_log('Missing GeoIP/GeoSite data; enforcing immutable Global Mode.');
+	else
+		gen_log('Global Mode active; using immutable built-in Global Xray configuration.');
+
+	config.fakedns = null;
+
+	const global_dns_servers = [];
+	const global_rules = [
+		{ inboundTag: ['dns-in'], outboundTag: 'dns-out' }
+	];
+	if (length(node_domains_arr)) {
+		push(global_dns_servers, {
+			tag: 'dns-direct-nodes',
+			address: wan_dns,
+			port: 53,
+			domains: node_domains_arr,
+			finalQuery: true,
+			skipFallback: true
+		});
+		push(global_rules, {
+			inboundTag: ['dns-direct-nodes'],
+			outboundTag: 'direct-out'
+		});
+	}
+	push(global_dns_servers, {
+		tag: 'dns-global-proxy',
+		address: 'https://1.1.1.1/dns-query',
+		queryStrategy: dns_proxy_ipv4_only ? 'UseIPv4' : null
+	});
+	push(global_rules, assign_target({ inboundTag: ['dns-global-proxy'] }, global_proxy_target || 'direct-out'));
+
+	config.dns = {
+		tag: 'dns_internal',
+		queryStrategy: (ipv6_support === '1') ? 'UseIP' : 'UseIPv4',
+		hosts: {
+			'healthcheck.homeproxy.internal': '127.0.0.1',
+			'dns.google': ['8.8.8.8', '8.8.4.4'],
+			'cloudflare-dns.com': ['104.16.249.249', '104.16.248.249']
+		},
+		servers: global_dns_servers
+	};
+
+	for (let lhr in lan_host_rules)
+		push(global_rules, lhr);
+	for (let st in lan_host_split_targets)
+		push(global_rules, assign_target({ inboundTag: [st.tag] }, st.target));
+
+	push(global_rules, {
+		ip: [
+			'0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8',
+			'169.254.0.0/16', '172.16.0.0/12', '192.168.0.0/16',
+			'224.0.0.0/4', '240.0.0.0/4', '::1/128', 'fc00::/7', 'fe80::/10', 'ff00::/8'
+		],
+		outboundTag: 'direct-out'
+	});
+	push(global_rules, assign_target({ network: 'tcp,udp' }, global_proxy_target || 'direct-out'));
+
+	config.routing = {
+		domainStrategy: 'AsIs',
+		balancers: length(balancers) ? balancers : null,
+		rules: global_rules
+	};
+}
+
+force_proxy_domains = effective_global ? [] : sort(uniq(force_proxy_domains));
+writefile(ACTUAL_RUN_DIR + '/force_proxy_domains.txt', length(force_proxy_domains) ? (join('\n', force_proxy_domains) + '\n') : '');
+writefile(ACTUAL_RUN_DIR + '/plan.json', sprintf('%.J\n', {
+	effective_global,
+	tproxy_port: int(tproxy_port),
+	tproxy_fake_port: int(tproxy_fake_port),
+	tproxy_nft_port: int(tproxy_port) + 3,
+	nft_node_port_map,
+	dev_outbound_port_map,
+	dev_outbound_global_port_map
+}));
+writefile(ACTUAL_OUT_FILE, sprintf('%.J\n', removeBlankAttrs(config)));

@@ -1,0 +1,902 @@
+#!/usr/bin/utpl -S
+
+{%-
+import { access, readfile, stat, writefile } from 'fs';
+import { md5 } from 'digest';
+import { cursor } from 'uci';
+import { isEmpty } from '/etc/homeproxy/scripts/homeproxy.uc';
+
+const fw4 = require('fw4');
+
+function array_to_nftarr(array) {
+	if (type(array) !== 'array')
+		return null;
+
+	return `{ ${join(', ', uniq(array))} }`;
+}
+
+function resolve_ipv6(str) {
+	if (isEmpty(str))
+		return null;
+
+	let ipv6 = fw4.parse_subnet(str)?.[0];
+	if (!ipv6 || ipv6.family !== 6)
+		return null;
+
+	if (ipv6.bits > -1)
+		return `${ipv6.addr}/${ipv6.bits}`;
+	else
+		return `& ${ipv6.mask} == ${ipv6.addr}`;
+}
+
+function resolve_mark(str) {
+	if (isEmpty(str))
+		return null;
+
+	let mark = fw4.parse_mark(str);
+	if (isEmpty(mark))
+		return null;
+
+	if (mark.mask === 0xffffffff)
+		return fw4.hex(mark.mark);
+	else if (mark.mark === 0)
+		return `mark and ${fw4.hex(~mark.mask & 0xffffffff)}`;
+	else if (mark.mark === mark.mask)
+		return `mark or ${fw4.hex(mark.mark)}`;
+	else if (mark.mask === 0)
+		return `mark xor ${fw4.hex(mark.mark)}`;
+	else
+		return `mark and ${fw4.hex(~mark.mask & 0xffffffff)} xor ${fw4.hex(mark.mark)}`;
+}
+
+/* Misc config */
+const resources_dir = '/etc/homeproxy/resources';
+
+/* UCI config start */
+const cfgname = 'homeproxy';
+const env_uci_dir = getenv('HP_UCI_DIR');
+const uci = !isEmpty(env_uci_dir) ? cursor(env_uci_dir) : cursor();
+uci.load(cfgname);
+
+const has_geoip = !!(access(resources_dir + '/geoip.dat') || access('/usr/share/xray/geoip.dat'));
+const has_geosite = !!(access(resources_dir + '/geosite.dat') || access('/usr/share/xray/geosite.dat'));
+const configured_mode = uci.get(cfgname, 'config', 'routing_mode') || 'proxy';
+const effective_global = (configured_mode === 'global' || !has_geoip || !has_geosite);
+
+const ipv6_support = uci.get(cfgname, 'config', 'ipv6_support') || '0';
+const proxy_protocol = uci.get(cfgname, 'config', 'proxy_protocol') || 'tcp_udp';
+const udp_tproxy = (proxy_protocol !== 'tcp');
+const proxy_router_output = uci.get(cfgname, 'config', 'proxy_router_output') || '1';
+const fakedns_enabled = uci.get(cfgname, 'dns', 'fakedns_enabled') || '0';
+const fakedns_pool_v4 = uci.get(cfgname, 'dns', 'fakedns_pool_v4') || '198.18.0.0/15';
+const fakedns_pool_v6 = uci.get(cfgname, 'dns', 'fakedns_pool_v6') || 'fc00::/18';
+
+let self_mark = uci.get(cfgname, 'infra', 'self_mark') || '100',
+    tproxy_port = uci.get(cfgname, 'infra', 'tproxy_port') || '5332',
+    tproxy_fake_port = uci.get(cfgname, 'infra', 'tproxy_fake_port') || '5331',
+    tproxy_mark = resolve_mark(uci.get(cfgname, 'infra', 'tproxy_mark') || '101');
+
+const has_hp_group = !!match(readfile('/etc/group') || '', /(^|\n)homeproxy:/);
+
+let plan = null;
+const raw_plan = readfile('/var/run/homeproxy/plan.json');
+if (!isEmpty(raw_plan)) {
+	try { plan = json(raw_plan); } catch (e) {}
+}
+const tproxy_nft_port = plan?.tproxy_nft_port || (int(tproxy_port) + 3);
+
+const control_options = [
+	"listen_interfaces", "lan_proxy_mode",
+	"lan_direct_mac_addrs", "lan_direct_ipv4_ips", "lan_direct_ipv6_ips",
+	"lan_proxy_mac_addrs", "lan_proxy_ipv4_ips", "lan_proxy_ipv6_ips",
+	"lan_global_proxy_mac_addrs", "lan_global_proxy_ipv4_ips", "lan_global_proxy_ipv6_ips"
+];
+const control_info = {};
+
+for (let i in control_options)
+	control_info[i] = uci.get(cfgname, 'control', i);
+
+function normalize_list(val) {
+	if (isEmpty(val))
+		return [];
+	if (type(val) === 'array')
+		return filter(val, (v) => !isEmpty(v));
+	return filter(split(trim('' + val), /[\s,]+/), (v) => !isEmpty(v));
+}
+
+function split_v4_v6(val) {
+	const out = { v4: [], v6: [] };
+	for (let ip in normalize_list(val)) {
+		if (index(ip, ':') !== -1)
+			push(out.v6, ip);
+		else
+			push(out.v4, ip);
+	}
+	return out;
+}
+
+function load_geoip_cidrs_by_tag(tags, need_v6) {
+	const by_tag = {};
+	const want = {};
+	for (let t in normalize_list(tags)) {
+		const k = uc(trim(t));
+		if (!isEmpty(k)) {
+			want[k] = true;
+			by_tag[k] = { v4: [], v6: [] };
+		}
+	}
+	if (isEmpty(keys(want)))
+		return by_tag;
+
+	const geoip_path = access(resources_dir + '/geoip.dat')
+		? (resources_dir + '/geoip.dat')
+		: (access('/usr/share/xray/geoip.dat') ? '/usr/share/xray/geoip.dat' : null);
+	if (!geoip_path)
+		return by_tag;
+
+	const st = stat(geoip_path);
+	const cache_key = md5(`${geoip_path}:${st ? st.mtime : 0}:${st ? st.size : 0}:${need_v6 ? '6' : '4'}:${join(',', sort(keys(want)))}`);
+	const cache_path = `/var/run/homeproxy/geoip_cache_${cache_key}.json`;
+	const cached_raw = readfile(cache_path);
+	if (!isEmpty(cached_raw)) {
+		try {
+			const parsed = json(cached_raw);
+			if (type(parsed) === 'object')
+				return parsed;
+		} catch (e) {}
+	}
+
+	const buf = readfile(geoip_path);
+	if (isEmpty(buf))
+		return by_tag;
+
+	const n = length(buf);
+	let pos = 0;
+	function rvar() {
+		let v = 0, s = 0;
+		while (pos < n) {
+			const b = ord(buf, pos++);
+			v |= (b & 0x7f) << s;
+			if (!(b & 0x80))
+				return v;
+			s += 7;
+		}
+		return v;
+	}
+
+	while (pos < n) {
+		const tag = rvar();
+		const len = rvar();
+		const end = pos + len;
+		if (tag === 10) {
+			let cc = '';
+			let p = pos;
+			while (p < end) {
+				pos = p;
+				const f = rvar();
+				const wire = f & 7;
+				const fn = f >> 3;
+				if (wire === 2) {
+					const flen = rvar();
+					if (fn === 1) {
+						cc = uc(substr(buf, pos, flen));
+						if (!want[cc])
+							break;
+					} else if (fn === 2 && want[cc]) {
+						const cend = pos + flen;
+						let cp = pos;
+						let ip_off = -1, ip_len = 0, prefix = 0;
+						while (cp < cend) {
+							pos = cp;
+							const cf = rvar();
+							const cwire = cf & 7;
+							const cfn = cf >> 3;
+							if (cwire === 2) {
+								const clen = rvar();
+								if (cfn === 1) {
+									ip_off = pos;
+									ip_len = clen;
+								}
+								cp = pos + clen;
+							} else if (cwire === 0) {
+								const cv = rvar();
+								if (cfn === 2)
+									prefix = cv;
+								cp = pos;
+							} else {
+								break;
+							}
+						}
+						if (ip_len === 4 && ip_off >= 0) {
+							const cidr = sprintf('%d.%d.%d.%d/%d',
+								ord(buf, ip_off), ord(buf, ip_off + 1),
+								ord(buf, ip_off + 2), ord(buf, ip_off + 3), prefix);
+							push(by_tag[cc].v4, cidr);
+						} else if (need_v6 && ip_len === 16 && ip_off >= 0) {
+							const parts = [];
+							for (let k = 0; k < 16; k += 2)
+								push(parts, sprintf('%x', (ord(buf, ip_off + k) << 8) | ord(buf, ip_off + k + 1)));
+							push(by_tag[cc].v6, join(':', parts) + '/' + prefix);
+						}
+					}
+					p = pos + flen;
+				} else if (wire === 0) {
+					rvar();
+					p = pos;
+				} else {
+					break;
+				}
+			}
+		}
+		pos = end;
+	}
+	system('rm -f /var/run/homeproxy/geoip_cache_*.json');
+	writefile(cache_path, sprintf('%J', by_tag));
+	return by_tag;
+}
+
+function format_nft_ports(ports, port_ranges) {
+	const items = [];
+	for (let raw in [...normalize_list(ports), ...normalize_list(port_ranges)]) {
+		const p = replace(trim('' + raw), /:/g, '-');
+		if (match(p, /^[0-9]{1,5}(-[0-9]{1,5})?$/))
+			push(items, p);
+	}
+	const u = uniq(items);
+	if (!length(u))
+		return null;
+	return (length(u) === 1) ? u[0] : `{ ${join(', ', u)} }`;
+}
+
+function build_nft_l4(r) {
+	const net = r.net;
+	const ports = r.ports;
+	if (net === 'tcp')
+		return ports ? `tcp dport ${ports}` : 'meta l4proto tcp';
+	if (net === 'udp')
+		return ports ? `udp dport ${ports}` : 'meta l4proto udp';
+	if (ports)
+		return udp_tproxy ? `meta l4proto { tcp, udp } th dport ${ports}` : `tcp dport ${ports}`;
+	return '';
+}
+
+const nft_rules = [];
+let nft_custom_outbound_ids = [];
+const nft_node_port_map = {};
+const all_geo_tags = [];
+
+if (!effective_global) {
+	uci.foreach(cfgname, 'routing_rule', (cfg) => {
+		if (cfg.enabled !== '1' || cfg.engine !== 'nft')
+			return;
+
+		const tags = normalize_list(cfg.geoip);
+		const ips = split_v4_v6(cfg.ip_cidr);
+		const net = (cfg.network === 'tcp' || cfg.network === 'udp') ? cfg.network : '';
+		const ports = format_nft_ports(cfg.port, cfg.port_range);
+		const has_ip = !(isEmpty(tags) && isEmpty(ips.v4) && isEmpty(ips.v6));
+		if (!has_ip && !net && !ports)
+			return;
+		if (!udp_tproxy && net === 'udp')
+			return;
+
+		let rtype = 'proxy';
+		if (cfg.action === 'reject' || cfg.outbound === 'block-out')
+			rtype = 'reject';
+		else if (cfg.outbound === 'direct-out')
+			rtype = 'direct';
+		else if (!isEmpty(cfg.outbound) && !(cfg.outbound in ['proxy-out', 'preset_main', 'preset_out_proxy'])) {
+			rtype = 'node';
+			if (index(nft_custom_outbound_ids, cfg.outbound) === -1)
+				push(nft_custom_outbound_ids, cfg.outbound);
+		}
+
+		let use_private_set = false;
+		const geo_tags = [];
+		for (let t in tags) {
+			const ut = uc(trim(t));
+			if (isEmpty(ut))
+				continue;
+			if (ut === 'PRIVATE') {
+				use_private_set = true;
+			} else {
+				push(geo_tags, ut);
+				push(all_geo_tags, ut);
+			}
+		}
+
+		push(nft_rules, {
+			rtype,
+			outbound: cfg.outbound,
+			use_private_set,
+			has_ip,
+			net,
+			ports,
+			geo_tags,
+			ips,
+			v4: [],
+			v6: []
+		});
+	});
+	nft_custom_outbound_ids = sort(uniq(nft_custom_outbound_ids));
+	if (plan && type(plan.nft_node_port_map) === 'object') {
+		for (let k in keys(plan.nft_node_port_map))
+			nft_node_port_map[k] = plan.nft_node_port_map[k];
+	} else {
+		for (let idx = 0; idx < length(nft_custom_outbound_ids) && idx < 14; idx++)
+			nft_node_port_map[nft_custom_outbound_ids[idx]] = int(tproxy_port) + 4 + idx;
+	}
+}
+
+const geo_by_tag = load_geoip_cidrs_by_tag(all_geo_tags, ipv6_support === '1');
+for (let r in nft_rules) {
+	const v4_list = [...r.ips.v4];
+	const v6_list = [...r.ips.v6];
+	for (let gt in r.geo_tags) {
+		const g = geo_by_tag[gt];
+		if (g) {
+			for (let c4 in g.v4) push(v4_list, c4);
+			for (let c6 in g.v6) push(v6_list, c6);
+		}
+	}
+	r.v4 = uniq(v4_list);
+	r.v6 = uniq(v6_list);
+}
+
+let dev_bypass_macs = [], dev_bypass_v4s = [], dev_bypass_v6s = [];
+let dev_reject_macs = [], dev_reject_v4s = [], dev_reject_v6s = [];
+let dev_proxy_macs = [], dev_proxy_v4s = [], dev_proxy_v6s = [];
+let dev_global_macs = [...(control_info.lan_global_proxy_mac_addrs || [])];
+let dev_global_v4s = [...(control_info.lan_global_proxy_ipv4_ips || [])];
+let dev_global_v6s = [...(control_info.lan_global_proxy_ipv6_ips || [])];
+let dev_outbound_macs = {}, dev_outbound_v4s = {}, dev_outbound_v6s = {};
+let dev_outbound_global_macs = {}, dev_outbound_global_v4s = {}, dev_outbound_global_v6s = {};
+
+function push_target_to(mac_arr, v4_arr, v6_arr, tgt) {
+	if (match(tgt, /^[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}$/))
+		push(mac_arr, lc(tgt));
+	else if (match(tgt, /^\d{1,3}(\.\d{1,3}){3}(\/\d{1,2})?$/))
+		push(v4_arr, tgt);
+	else if (index(tgt, ':') !== -1)
+		push(v6_arr, tgt);
+}
+
+uci.foreach(cfgname, 'lan_host', (cfg) => {
+	const tgt = trim(cfg.target || cfg.macaddr || '');
+	if (cfg.enabled !== '1' || isEmpty(tgt))
+		return;
+	if (cfg.mode === 'bypass') {
+		push_target_to(dev_bypass_macs, dev_bypass_v4s, dev_bypass_v6s, tgt);
+	} else if (cfg.mode === 'reject') {
+		push_target_to(dev_reject_macs, dev_reject_v4s, dev_reject_v6s, tgt);
+	} else {
+		push_target_to(dev_proxy_macs, dev_proxy_v4s, dev_proxy_v6s, tgt);
+		if (cfg.mode === 'global')
+			push_target_to(dev_global_macs, dev_global_v4s, dev_global_v6s, tgt);
+		else if (cfg.mode === 'outbound' && !isEmpty(cfg.outbound)) {
+			if (cfg.outbound_global === '1') {
+				if (!dev_outbound_global_macs[cfg.outbound]) dev_outbound_global_macs[cfg.outbound] = [];
+				if (!dev_outbound_global_v4s[cfg.outbound]) dev_outbound_global_v4s[cfg.outbound] = [];
+				if (!dev_outbound_global_v6s[cfg.outbound]) dev_outbound_global_v6s[cfg.outbound] = [];
+				push_target_to(dev_outbound_global_macs[cfg.outbound], dev_outbound_global_v4s[cfg.outbound], dev_outbound_global_v6s[cfg.outbound], tgt);
+			} else {
+				if (!dev_outbound_macs[cfg.outbound]) dev_outbound_macs[cfg.outbound] = [];
+				if (!dev_outbound_v4s[cfg.outbound]) dev_outbound_v4s[cfg.outbound] = [];
+				if (!dev_outbound_v6s[cfg.outbound]) dev_outbound_v6s[cfg.outbound] = [];
+				push_target_to(dev_outbound_macs[cfg.outbound], dev_outbound_v4s[cfg.outbound], dev_outbound_v6s[cfg.outbound], tgt);
+			}
+		}
+	}
+});
+
+dev_bypass_macs = uniq(dev_bypass_macs);
+dev_bypass_v4s = uniq(dev_bypass_v4s);
+dev_bypass_v6s = uniq(dev_bypass_v6s);
+dev_reject_macs = uniq(dev_reject_macs);
+dev_reject_v4s = uniq(dev_reject_v4s);
+dev_reject_v6s = uniq(dev_reject_v6s);
+dev_proxy_macs = uniq(dev_proxy_macs);
+dev_proxy_v4s = uniq(dev_proxy_v4s);
+dev_proxy_v6s = uniq(dev_proxy_v6s);
+dev_global_macs = uniq(dev_global_macs);
+dev_global_v4s = uniq(dev_global_v4s);
+dev_global_v6s = uniq(dev_global_v6s);
+
+let all_proxy_macs = uniq([...(control_info.lan_proxy_mac_addrs || []), ...dev_proxy_macs]);
+let all_proxy_v4s = uniq([...(control_info.lan_proxy_ipv4_ips || []), ...dev_proxy_v4s]);
+let all_proxy_v6s = uniq([...(control_info.lan_proxy_ipv6_ips || []), ...dev_proxy_v6s]);
+let all_direct_macs = uniq([...(control_info.lan_direct_mac_addrs || []), ...dev_bypass_macs]);
+let all_direct_v4s = uniq([...(control_info.lan_direct_ipv4_ips || []), ...dev_bypass_v4s]);
+let all_direct_v6s = uniq([...(control_info.lan_direct_ipv6_ips || []), ...dev_bypass_v6s]);
+let dev_outbound_keys = sort(keys(dev_outbound_macs));
+let dev_outbound_global_keys = sort(keys(dev_outbound_global_macs));
+
+const dns_redirect = uci.get(cfgname, 'infra', 'dns_redirect') || '1';
+const dns_hijacked = uci.get('dhcp', '@dnsmasq[0]', 'dns_redirect') || '0',
+      dns_port = uci.get('dhcp', '@dnsmasq[0]', 'port') || '53';
+/* UCI config end */
+-%}
+table inet homeproxy
+flush table inet homeproxy
+
+table inet homeproxy {
+{# Reserved addresses -#}
+set homeproxy_local_addr_v4 {
+	type ipv4_addr
+	flags interval
+	auto-merge
+	elements = {
+		0.0.0.0/8,
+		10.0.0.0/8,
+		100.64.0.0/10,
+		127.0.0.0/8,
+		169.254.0.0/16,
+		172.16.0.0/12,
+		192.0.0.0/24,
+		192.0.2.0/24,
+		192.31.196.0/24,
+		192.52.193.0/24,
+		192.88.99.0/24,
+		192.168.0.0/16,
+		192.175.48.0/24,
+{% if (fakedns_enabled !== '1' || effective_global): %}
+		198.18.0.0/15,
+{% endif %}
+		198.51.100.0/24,
+		203.0.113.0/24,
+		224.0.0.0/4,
+		240.0.0.0/4
+	}
+}
+{% if (ipv6_support === '1'): %}
+set homeproxy_local_addr_v6 {
+	type ipv6_addr
+	flags interval
+	auto-merge
+	elements = {
+		::/128,
+		::1/128,
+		::ffff:0:0/96,
+		100::/64,
+		64:ff9b::/96,
+		2001::/32,
+		2001:10::/28,
+		2001:20::/28,
+		2001:db8::/28,
+		2002::/16,
+		fc00::/7,
+		fe80::/10,
+		ff00::/8
+	}
+}
+{% endif %}
+
+{# Per-rule NFT sets from Routing Rules (engine=nft) #}
+{% for (let idx = 0; idx < length(nft_rules); idx++): let r = nft_rules[idx]; %}
+{% if (!isEmpty(r.v4)): %}
+set homeproxy_nft_r{{ idx }}_v4 {
+	type ipv4_addr
+	flags interval
+	auto-merge
+	elements = { {{ join(', ', r.v4) }} }
+}
+{% endif %}
+{% if (ipv6_support === '1' && !isEmpty(r.v6)): %}
+set homeproxy_nft_r{{ idx }}_v6 {
+	type ipv6_addr
+	flags interval
+	auto-merge
+	elements = { {{ join(', ', r.v6) }} }
+}
+{% endif %}
+{% endfor %}
+
+{# K1: Dynamic force-proxy sets populated by dnsmasq nftset #}
+set homeproxy_force_proxy_v4 {
+	type ipv4_addr
+	flags timeout
+	timeout 1h
+}
+set homeproxy_force_proxy_v6 {
+	type ipv6_addr
+	flags timeout
+	timeout 1h
+}
+
+{# DNS hijack #}
+chain dstnat {
+	type nat hook prerouting priority dstnat - 5; policy accept;
+{% if ((dns_redirect === '1') && (dns_hijacked !== '1')): %}
+	{% if (fakedns_enabled === '1' && !effective_global): %}
+	{% if (!isEmpty(all_direct_macs)): %}
+	ether saddr {{ array_to_nftarr(all_direct_macs) }} meta l4proto { tcp, udp } th dport 53 return comment "!{{ cfgname }}: bypass DNS hijack for direct devices (MAC)"
+	{% endif %}
+	{% if (!isEmpty(all_direct_v4s)): %}
+	ip saddr {{ array_to_nftarr(all_direct_v4s) }} meta l4proto { tcp, udp } th dport 53 return comment "!{{ cfgname }}: bypass DNS hijack for direct devices (IPv4)"
+	{% endif %}
+	{% if (ipv6_support === '1'): %}
+	{% for (let ipv6 in all_direct_v6s): let rv6 = resolve_ipv6(ipv6); if (rv6): %}
+	ip6 saddr {{ rv6 }} meta l4proto { tcp, udp } th dport 53 return comment "!{{ cfgname }}: bypass DNS hijack for direct devices (IPv6)"
+	{% endif; endfor %}
+	{% endif %}
+	{% endif %}
+	meta nfproto { ipv4, ipv6 } {% if (control_info.listen_interfaces): %}meta iifname {{ array_to_nftarr(control_info.listen_interfaces) }} {% endif %}udp dport 53 counter redirect to :{{ dns_port }} comment "!{{ cfgname }}: DNS hijack (UDP)"
+	meta nfproto { ipv4, ipv6 } {% if (control_info.listen_interfaces): %}meta iifname {{ array_to_nftarr(control_info.listen_interfaces) }} {% endif %}tcp dport 53 counter redirect to :{{ dns_port }} comment "!{{ cfgname }}: DNS hijack (TCP)"
+{% endif /* dns_hijacked */ %}
+}
+
+{# Pure TCP (+ optional UDP) TProxy #}
+chain homeproxy_mangle_tproxy {
+	meta l4proto tcp meta mark set {{ tproxy_mark }} tproxy ip to 127.0.0.1:{{ tproxy_port }} counter accept
+	{% if (udp_tproxy): %}
+	meta l4proto udp meta mark set {{ tproxy_mark }} tproxy ip to 127.0.0.1:{{ tproxy_port }} counter accept
+	{% endif %}
+	{% if (ipv6_support === '1'): %}
+	meta l4proto tcp meta mark set {{ tproxy_mark }} tproxy ip6 to [::1]:{{ tproxy_port }} counter accept
+	{% if (udp_tproxy): %}
+	meta l4proto udp meta mark set {{ tproxy_mark }} tproxy ip6 to [::1]:{{ tproxy_port }} counter accept
+	{% endif %}
+	{% endif %}
+}
+
+{% if (fakedns_enabled === '1' && !effective_global): %}
+chain homeproxy_mangle_tproxy_fake {
+	meta l4proto tcp meta mark set {{ tproxy_mark }} tproxy ip to 127.0.0.1:{{ tproxy_fake_port }} counter accept
+	{% if (udp_tproxy): %}
+	meta l4proto udp meta mark set {{ tproxy_mark }} tproxy ip to 127.0.0.1:{{ tproxy_fake_port }} counter accept
+	{% endif %}
+	{% if (ipv6_support === '1'): %}
+	meta l4proto tcp meta mark set {{ tproxy_mark }} tproxy ip6 to [::1]:{{ tproxy_fake_port }} counter accept
+	{% if (udp_tproxy): %}
+	meta l4proto udp meta mark set {{ tproxy_mark }} tproxy ip6 to [::1]:{{ tproxy_fake_port }} counter accept
+	{% endif %}
+	{% endif %}
+}
+{% endif %}
+
+chain homeproxy_mangle_tproxy_nft {
+	{% for (let idx = 0; idx < length(dev_outbound_keys); idx++): %}
+	{% let out_id = dev_outbound_keys[idx]; let dev_port = (plan && type(plan.dev_outbound_port_map) === 'object') ? plan.dev_outbound_port_map[out_id] : (5350 + idx); if (!dev_port) continue; %}
+	{% if (!isEmpty(dev_outbound_macs[out_id])): %}
+	ether saddr {{ array_to_nftarr(uniq(dev_outbound_macs[out_id])) }} meta nfproto ipv4 meta l4proto tcp meta mark set {{ tproxy_mark }} tproxy ip to 127.0.0.1:{{ dev_port }} counter accept
+	{% if (udp_tproxy): %}
+	ether saddr {{ array_to_nftarr(uniq(dev_outbound_macs[out_id])) }} meta nfproto ipv4 meta l4proto udp meta mark set {{ tproxy_mark }} tproxy ip to 127.0.0.1:{{ dev_port }} counter accept
+	{% endif %}
+	{% if (ipv6_support === '1'): %}
+	ether saddr {{ array_to_nftarr(uniq(dev_outbound_macs[out_id])) }} meta nfproto ipv6 meta l4proto tcp meta mark set {{ tproxy_mark }} tproxy ip6 to [::1]:{{ dev_port }} counter accept
+	{% if (udp_tproxy): %}
+	ether saddr {{ array_to_nftarr(uniq(dev_outbound_macs[out_id])) }} meta nfproto ipv6 meta l4proto udp meta mark set {{ tproxy_mark }} tproxy ip6 to [::1]:{{ dev_port }} counter accept
+	{% endif %}
+	{% endif %}
+	{% endif %}
+	{% if (!isEmpty(dev_outbound_v4s[out_id])): %}
+	ip saddr {{ array_to_nftarr(uniq(dev_outbound_v4s[out_id])) }} meta l4proto tcp meta mark set {{ tproxy_mark }} tproxy ip to 127.0.0.1:{{ dev_port }} counter accept
+	{% if (udp_tproxy): %}
+	ip saddr {{ array_to_nftarr(uniq(dev_outbound_v4s[out_id])) }} meta l4proto udp meta mark set {{ tproxy_mark }} tproxy ip to 127.0.0.1:{{ dev_port }} counter accept
+	{% endif %}
+	{% endif %}
+	{% if (ipv6_support === '1'): %}
+	{% for (let ipv6 in uniq(dev_outbound_v6s[out_id])): let rv6 = resolve_ipv6(ipv6); if (rv6): %}
+	ip6 saddr {{ rv6 }} meta l4proto tcp meta mark set {{ tproxy_mark }} tproxy ip6 to [::1]:{{ dev_port }} counter accept
+	{% if (udp_tproxy): %}
+	ip6 saddr {{ rv6 }} meta l4proto udp meta mark set {{ tproxy_mark }} tproxy ip6 to [::1]:{{ dev_port }} counter accept
+	{% endif %}
+	{% endif; endfor %}
+	{% endif %}
+	{% endfor /* dev_outbound_keys */ %}
+	meta l4proto tcp meta mark set {{ tproxy_mark }} tproxy ip to 127.0.0.1:{{ tproxy_nft_port }} counter accept
+	{% if (udp_tproxy): %}
+	meta l4proto udp meta mark set {{ tproxy_mark }} tproxy ip to 127.0.0.1:{{ tproxy_nft_port }} counter accept
+	{% endif %}
+	{% if (ipv6_support === '1'): %}
+	meta l4proto tcp meta mark set {{ tproxy_mark }} tproxy ip6 to [::1]:{{ tproxy_nft_port }} counter accept
+	{% if (udp_tproxy): %}
+	meta l4proto udp meta mark set {{ tproxy_mark }} tproxy ip6 to [::1]:{{ tproxy_nft_port }} counter accept
+	{% endif %}
+	{% endif %}
+}
+
+chain homeproxy_mangle_reject {
+	{% if (fakedns_enabled === '1'): %}
+	ip daddr {{ fakedns_pool_v4 }} counter drop
+	{% if (ipv6_support === '1' && !isEmpty(fakedns_pool_v6)): %}
+	ip6 daddr {{ fakedns_pool_v6 }} counter drop
+	{% endif %}
+	{% endif %}
+	ip daddr @homeproxy_local_addr_v4 counter return
+	{% if (ipv6_support === '1'): %}
+	ip6 daddr @homeproxy_local_addr_v6 counter return
+	{% endif %}
+	counter drop
+}
+
+{% if (proxy_router_output === '1'): %}
+chain homeproxy_mangle_mark {
+	meta l4proto {{ udp_tproxy ? '{ tcp, udp }' : 'tcp' }} meta mark set {{ tproxy_mark }} counter accept
+}
+{% endif %}
+
+chain homeproxy_mangle_lanac {
+	meta iifname lo meta mark != {{ tproxy_mark }} counter return
+	{% if (control_info.listen_interfaces): %}
+	meta iifname != {{ array_to_nftarr(uniq([...control_info.listen_interfaces, ...['lo']])) }} counter return
+	{% endif %}
+	meta iifname != lo udp dport 53 counter return
+	meta iifname != lo tcp dport 53 counter return
+	meta mark {{ self_mark }} counter return
+	meta l4proto {{ udp_tproxy ? '{ tcp, udp }' : 'tcp' }} socket transparent 1 meta mark set {{ tproxy_mark }} counter accept
+	meta iifname != lo ct direction reply counter return
+	meta iifname != lo fib daddr type local counter return
+
+	{% if (!isEmpty(dev_reject_macs)): %}
+	ether saddr {{ array_to_nftarr(dev_reject_macs) }} counter goto homeproxy_mangle_reject
+	{% endif /* dev_reject_macs */ %}
+	{% if (!isEmpty(dev_reject_v4s)): %}
+	ip saddr {{ array_to_nftarr(dev_reject_v4s) }} counter goto homeproxy_mangle_reject
+	{% endif /* dev_reject_v4s */ %}
+	{% if (ipv6_support === '1'): %}
+	{% for (let ipv6 in dev_reject_v6s): let rv6 = resolve_ipv6(ipv6); if (rv6): %}
+	ip6 saddr {{ rv6 }} counter goto homeproxy_mangle_reject
+	{% endif; endfor /* dev_reject_v6s */ %}
+	{% endif %}
+
+	{% if (!isEmpty(dev_bypass_macs)): %}
+	ether saddr {{ array_to_nftarr(dev_bypass_macs) }} counter return
+	{% endif /* dev_bypass_macs */ %}
+	{% if (!isEmpty(dev_bypass_v4s)): %}
+	ip saddr {{ array_to_nftarr(dev_bypass_v4s) }} counter return
+	{% endif /* dev_bypass_v4s */ %}
+	{% if (ipv6_support === '1'): %}
+	{% for (let ipv6 in dev_bypass_v6s): let rv6 = resolve_ipv6(ipv6); if (rv6): %}
+	ip6 saddr {{ rv6 }} counter return
+	{% endif; endfor /* dev_bypass_v6s */ %}
+	{% endif %}
+
+	{% if (control_info.lan_proxy_mode === 'listed_only'): %}
+	{% if (!isEmpty(all_proxy_v4s)): %}
+	ip saddr {{ array_to_nftarr(all_proxy_v4s) }} counter goto homeproxy_mangle_prerouting
+	{% endif /* all_proxy_v4s */ %}
+	{% if (ipv6_support === '1'): %}
+	{% for (let ipv6 in all_proxy_v6s): let rv6 = resolve_ipv6(ipv6); if (rv6): %}
+	ip6 saddr {{ rv6 }} counter goto homeproxy_mangle_prerouting
+	{% endif; endfor /* all_proxy_v6s */ %}
+	{% endif %}
+	{% if (!isEmpty(all_proxy_macs)): %}
+	ether saddr {{ array_to_nftarr(all_proxy_macs) }} counter goto homeproxy_mangle_prerouting
+	{% endif /* all_proxy_macs */ %}
+	{% elif (control_info.lan_proxy_mode === 'except_listed'): %}
+	{% if (!isEmpty(all_direct_v4s)): %}
+	ip saddr {{ array_to_nftarr(all_direct_v4s) }} counter return
+	{% endif /* all_direct_v4s */ %}
+	{% if (ipv6_support === '1'): %}
+	{% for (let ipv6 in all_direct_v6s): let rv6 = resolve_ipv6(ipv6); if (rv6): %}
+	ip6 saddr {{ rv6 }} counter return
+	{% endif; endfor /* all_direct_v6s */ %}
+	{% endif %}
+	{% if (!isEmpty(all_direct_macs)): %}
+	ether saddr {{ array_to_nftarr(all_direct_macs) }} counter return
+	{% endif /* all_direct_macs */ %}
+	{% endif /* lan_proxy_mode */ %}
+
+	{% if (control_info.lan_proxy_mode !== 'listed_only'): %}
+	counter goto homeproxy_mangle_prerouting
+	{% endif %}
+}
+
+chain homeproxy_mangle_prerouting {
+	{% if (fakedns_enabled === '1' && !effective_global): %}
+	ip daddr {{ fakedns_pool_v4 }} counter goto homeproxy_mangle_tproxy_fake
+	{% if (ipv6_support === '1' && !isEmpty(fakedns_pool_v6)): %}
+	ip6 daddr {{ fakedns_pool_v6 }} counter goto homeproxy_mangle_tproxy_fake
+	{% endif %}
+	{% endif %}
+
+	ip daddr @homeproxy_local_addr_v4 counter return
+	{% if (ipv6_support === '1'): %}
+	ip6 daddr @homeproxy_local_addr_v6 counter return
+	{% endif %}
+
+	{% for (let idx = 0; idx < length(dev_outbound_global_keys); idx++): %}
+	{% let out_id = dev_outbound_global_keys[idx]; let dev_port = (plan && type(plan.dev_outbound_global_port_map) === 'object') ? plan.dev_outbound_global_port_map[out_id] : (5350 + length(dev_outbound_keys) + idx); if (!dev_port) continue; %}
+	{% if (!isEmpty(dev_outbound_global_macs[out_id])): %}
+	ether saddr {{ array_to_nftarr(uniq(dev_outbound_global_macs[out_id])) }} meta nfproto ipv4 meta l4proto tcp meta mark set {{ tproxy_mark }} tproxy ip to 127.0.0.1:{{ dev_port }} counter accept
+	{% if (udp_tproxy): %}
+	ether saddr {{ array_to_nftarr(uniq(dev_outbound_global_macs[out_id])) }} meta nfproto ipv4 meta l4proto udp meta mark set {{ tproxy_mark }} tproxy ip to 127.0.0.1:{{ dev_port }} counter accept
+	{% endif %}
+	{% if (ipv6_support === '1'): %}
+	ether saddr {{ array_to_nftarr(uniq(dev_outbound_global_macs[out_id])) }} meta nfproto ipv6 meta l4proto tcp meta mark set {{ tproxy_mark }} tproxy ip6 to [::1]:{{ dev_port }} counter accept
+	{% if (udp_tproxy): %}
+	ether saddr {{ array_to_nftarr(uniq(dev_outbound_global_macs[out_id])) }} meta nfproto ipv6 meta l4proto udp meta mark set {{ tproxy_mark }} tproxy ip6 to [::1]:{{ dev_port }} counter accept
+	{% endif %}
+	{% endif %}
+	{% endif %}
+	{% if (!isEmpty(dev_outbound_global_v4s[out_id])): %}
+	ip saddr {{ array_to_nftarr(uniq(dev_outbound_global_v4s[out_id])) }} meta l4proto tcp meta mark set {{ tproxy_mark }} tproxy ip to 127.0.0.1:{{ dev_port }} counter accept
+	{% if (udp_tproxy): %}
+	ip saddr {{ array_to_nftarr(uniq(dev_outbound_global_v4s[out_id])) }} meta l4proto udp meta mark set {{ tproxy_mark }} tproxy ip to 127.0.0.1:{{ dev_port }} counter accept
+	{% endif %}
+	{% endif %}
+	{% if (ipv6_support === '1'): %}
+	{% for (let ipv6 in uniq(dev_outbound_global_v6s[out_id])): let rv6 = resolve_ipv6(ipv6); if (rv6): %}
+	ip6 saddr {{ rv6 }} meta l4proto tcp meta mark set {{ tproxy_mark }} tproxy ip6 to [::1]:{{ dev_port }} counter accept
+	{% if (udp_tproxy): %}
+	ip6 saddr {{ rv6 }} meta l4proto udp meta mark set {{ tproxy_mark }} tproxy ip6 to [::1]:{{ dev_port }} counter accept
+	{% endif %}
+	{% endif; endfor %}
+	{% endif %}
+	{% endfor /* dev_outbound_global_keys */ %}
+
+	{% if (!effective_global): %}
+	ip daddr @homeproxy_force_proxy_v4 counter goto homeproxy_mangle_tproxy
+	{% if (ipv6_support === '1'): %}
+	ip6 daddr @homeproxy_force_proxy_v6 counter goto homeproxy_mangle_tproxy
+	{% endif %}
+	{% endif %}
+
+	{% for (let idx = 0; idx < length(nft_rules); idx++): let r = nft_rules[idx]; let l4 = build_nft_l4(r); let l4_sp = l4 ? (' ' + l4) : ''; let port_sp = r.ports ? (' th dport ' + r.ports) : ''; let want_tcp = (r.net !== 'udp'); let want_udp = (udp_tproxy && r.net !== 'tcp'); %}
+	{% if (!r.has_ip): %}
+	{% if (r.rtype === 'direct'): %}
+	{{ l4 }} counter return
+	{% elif (r.rtype === 'reject'): %}
+	{{ l4 }} counter drop
+	{% elif (r.rtype === 'proxy'): %}
+	{{ l4 }} counter goto homeproxy_mangle_tproxy_nft
+	{% elif (r.rtype === 'node' && nft_node_port_map[r.outbound]): let nport = nft_node_port_map[r.outbound]; %}
+	{% if (want_tcp): %}
+	meta nfproto ipv4 meta l4proto tcp{{ port_sp }} meta mark set {{ tproxy_mark }} tproxy ip to 127.0.0.1:{{ nport }} counter accept
+	{% if (ipv6_support === '1'): %}
+	meta nfproto ipv6 meta l4proto tcp{{ port_sp }} meta mark set {{ tproxy_mark }} tproxy ip6 to [::1]:{{ nport }} counter accept
+	{% endif %}
+	{% endif %}
+	{% if (want_udp): %}
+	meta nfproto ipv4 meta l4proto udp{{ port_sp }} meta mark set {{ tproxy_mark }} tproxy ip to 127.0.0.1:{{ nport }} counter accept
+	{% if (ipv6_support === '1'): %}
+	meta nfproto ipv6 meta l4proto udp{{ port_sp }} meta mark set {{ tproxy_mark }} tproxy ip6 to [::1]:{{ nport }} counter accept
+	{% endif %}
+	{% endif %}
+	{% endif %}
+	{% else %}
+	{% if (r.rtype === 'direct'): %}
+	{% if (!isEmpty(r.v4)): %}
+	ip daddr @homeproxy_nft_r{{ idx }}_v4{{ l4_sp }} counter return
+	{% endif %}
+	{% if (ipv6_support === '1' && !isEmpty(r.v6)): %}
+	ip6 daddr @homeproxy_nft_r{{ idx }}_v6{{ l4_sp }} counter return
+	{% endif %}
+	{% elif (r.rtype === 'reject'): %}
+	{% if (!isEmpty(r.v4)): %}
+	ip daddr @homeproxy_nft_r{{ idx }}_v4{{ l4_sp }} counter drop
+	{% endif %}
+	{% if (ipv6_support === '1' && !isEmpty(r.v6)): %}
+	ip6 daddr @homeproxy_nft_r{{ idx }}_v6{{ l4_sp }} counter drop
+	{% endif %}
+	{% elif (r.rtype === 'proxy'): %}
+	{% if (!isEmpty(r.v4)): %}
+	ip daddr @homeproxy_nft_r{{ idx }}_v4{{ l4_sp }} counter goto homeproxy_mangle_tproxy_nft
+	{% endif %}
+	{% if (ipv6_support === '1' && !isEmpty(r.v6)): %}
+	ip6 daddr @homeproxy_nft_r{{ idx }}_v6{{ l4_sp }} counter goto homeproxy_mangle_tproxy_nft
+	{% endif %}
+	{% elif (r.rtype === 'node' && nft_node_port_map[r.outbound]): let nport = nft_node_port_map[r.outbound]; %}
+	{% if (!isEmpty(r.v4)): %}
+	{% if (want_tcp): %}
+	ip daddr @homeproxy_nft_r{{ idx }}_v4 meta l4proto tcp{{ port_sp }} meta mark set {{ tproxy_mark }} tproxy ip to 127.0.0.1:{{ nport }} counter accept
+	{% endif %}
+	{% if (want_udp): %}
+	ip daddr @homeproxy_nft_r{{ idx }}_v4 meta l4proto udp{{ port_sp }} meta mark set {{ tproxy_mark }} tproxy ip to 127.0.0.1:{{ nport }} counter accept
+	{% endif %}
+	{% endif %}
+	{% if (ipv6_support === '1' && !isEmpty(r.v6)): %}
+	{% if (want_tcp): %}
+	ip6 daddr @homeproxy_nft_r{{ idx }}_v6 meta l4proto tcp{{ port_sp }} meta mark set {{ tproxy_mark }} tproxy ip6 to [::1]:{{ nport }} counter accept
+	{% endif %}
+	{% if (want_udp): %}
+	ip6 daddr @homeproxy_nft_r{{ idx }}_v6 meta l4proto udp{{ port_sp }} meta mark set {{ tproxy_mark }} tproxy ip6 to [::1]:{{ nport }} counter accept
+	{% endif %}
+	{% endif %}
+	{% endif %}
+	{% endif %}
+	{% endfor /* nft_rules */ %}
+
+	{% if (!isEmpty(dev_global_v4s)): %}
+	ip saddr {{ array_to_nftarr(dev_global_v4s) }} counter goto homeproxy_mangle_tproxy
+	{% endif /* dev_global_v4s */ %}
+	{% if (ipv6_support === '1'): %}
+	{% for (let ipv6 in dev_global_v6s): let rv6 = resolve_ipv6(ipv6); if (rv6): %}
+	ip6 saddr {{ rv6 }} counter goto homeproxy_mangle_tproxy
+	{% endif; endfor /* dev_global_v6s */ %}
+	{% endif %}
+	{% if (!isEmpty(dev_global_macs)): %}
+	ether saddr {{ array_to_nftarr(dev_global_macs) }} counter goto homeproxy_mangle_tproxy
+	{% endif /* dev_global_macs */ %}
+
+	{% for (let idx = 0; idx < length(dev_outbound_keys); idx++): %}
+	{% let out_id = dev_outbound_keys[idx]; let dev_port = (plan && type(plan.dev_outbound_port_map) === 'object') ? plan.dev_outbound_port_map[out_id] : (5350 + idx); if (!dev_port) continue; %}
+	{% if (!isEmpty(dev_outbound_macs[out_id])): %}
+	ether saddr {{ array_to_nftarr(uniq(dev_outbound_macs[out_id])) }} meta nfproto ipv4 meta l4proto tcp meta mark set {{ tproxy_mark }} tproxy ip to 127.0.0.1:{{ dev_port }} counter accept
+	{% if (udp_tproxy): %}
+	ether saddr {{ array_to_nftarr(uniq(dev_outbound_macs[out_id])) }} meta nfproto ipv4 meta l4proto udp meta mark set {{ tproxy_mark }} tproxy ip to 127.0.0.1:{{ dev_port }} counter accept
+	{% endif %}
+	{% if (ipv6_support === '1'): %}
+	ether saddr {{ array_to_nftarr(uniq(dev_outbound_macs[out_id])) }} meta nfproto ipv6 meta l4proto tcp meta mark set {{ tproxy_mark }} tproxy ip6 to [::1]:{{ dev_port }} counter accept
+	{% if (udp_tproxy): %}
+	ether saddr {{ array_to_nftarr(uniq(dev_outbound_macs[out_id])) }} meta nfproto ipv6 meta l4proto udp meta mark set {{ tproxy_mark }} tproxy ip6 to [::1]:{{ dev_port }} counter accept
+	{% endif %}
+	{% endif %}
+	{% endif %}
+	{% if (!isEmpty(dev_outbound_v4s[out_id])): %}
+	ip saddr {{ array_to_nftarr(uniq(dev_outbound_v4s[out_id])) }} meta l4proto tcp meta mark set {{ tproxy_mark }} tproxy ip to 127.0.0.1:{{ dev_port }} counter accept
+	{% if (udp_tproxy): %}
+	ip saddr {{ array_to_nftarr(uniq(dev_outbound_v4s[out_id])) }} meta l4proto udp meta mark set {{ tproxy_mark }} tproxy ip to 127.0.0.1:{{ dev_port }} counter accept
+	{% endif %}
+	{% endif %}
+	{% if (ipv6_support === '1'): %}
+	{% for (let ipv6 in uniq(dev_outbound_v6s[out_id])): let rv6 = resolve_ipv6(ipv6); if (rv6): %}
+	ip6 saddr {{ rv6 }} meta l4proto tcp meta mark set {{ tproxy_mark }} tproxy ip6 to [::1]:{{ dev_port }} counter accept
+	{% if (udp_tproxy): %}
+	ip6 saddr {{ rv6 }} meta l4proto udp meta mark set {{ tproxy_mark }} tproxy ip6 to [::1]:{{ dev_port }} counter accept
+	{% endif %}
+	{% endif; endfor %}
+	{% endif %}
+	{% endfor /* dev_outbound_keys */ %}
+
+	counter goto homeproxy_mangle_tproxy
+}
+
+{% if (proxy_router_output === '1'): %}
+chain homeproxy_mangle_output {
+	meta mark {{ self_mark }} counter return
+	{% if (has_hp_group): %}
+	meta skgid "homeproxy" counter return
+	{% endif %}
+	ct direction reply counter return
+	fib daddr type local counter return
+
+	{% if (fakedns_enabled === '1' && !effective_global): %}
+	ip daddr {{ fakedns_pool_v4 }} counter goto homeproxy_mangle_mark
+	{% if (ipv6_support === '1' && !isEmpty(fakedns_pool_v6)): %}
+	ip6 daddr {{ fakedns_pool_v6 }} counter goto homeproxy_mangle_mark
+	{% endif %}
+	{% endif %}
+
+	ip daddr @homeproxy_local_addr_v4 counter return
+	{% if (ipv6_support === '1'): %}
+	ip6 daddr @homeproxy_local_addr_v6 counter return
+	{% endif %}
+
+	{% if (!effective_global): %}
+	ip daddr @homeproxy_force_proxy_v4 counter goto homeproxy_mangle_mark
+	{% if (ipv6_support === '1'): %}
+	ip6 daddr @homeproxy_force_proxy_v6 counter goto homeproxy_mangle_mark
+	{% endif %}
+	{% endif %}
+
+	{% for (let idx = 0; idx < length(nft_rules); idx++): let r = nft_rules[idx]; let l4 = build_nft_l4(r); let l4_sp = l4 ? (' ' + l4) : ''; let out_act = (r.rtype === 'direct') ? 'return' : ((r.rtype === 'reject') ? 'drop' : 'goto homeproxy_mangle_mark'); %}
+	{% if (!r.has_ip): %}
+	{{ l4 }} counter {{ out_act }}
+	{% else %}
+	{% if (!isEmpty(r.v4)): %}
+	ip daddr @homeproxy_nft_r{{ idx }}_v4{{ l4_sp }} counter {{ out_act }}
+	{% endif %}
+	{% if (ipv6_support === '1' && !isEmpty(r.v6)): %}
+	ip6 daddr @homeproxy_nft_r{{ idx }}_v6{{ l4_sp }} counter {{ out_act }}
+	{% endif %}
+	{% endif %}
+	{% endfor /* nft_rules */ %}
+
+	counter goto homeproxy_mangle_mark
+}
+{% endif /* proxy_router_output */ %}
+
+chain mangle_prerouting {
+	type filter hook prerouting priority mangle; policy accept;
+	meta nfproto { {{ (ipv6_support === '1') ? 'ipv4, ipv6' : 'ipv4' }} } meta l4proto {{ udp_tproxy ? '{ tcp, udp }' : 'tcp' }} jump homeproxy_mangle_lanac
+}
+
+{% if (proxy_router_output === '1'): %}
+chain mangle_output {
+	type route hook output priority mangle; policy accept;
+	meta nfproto { {{ (ipv6_support === '1') ? 'ipv4, ipv6' : 'ipv4' }} } meta l4proto {{ udp_tproxy ? '{ tcp, udp }' : 'tcp' }} jump homeproxy_mangle_output
+}
+{% endif /* proxy_router_output */ %}
+}
