@@ -1,5 +1,7 @@
 # HomeProxy-Xray Architecture & Interaction Design (v2.9.2)
 
+[English](DESIGN.md) | [简体中文](DESIGN.zh-CN.md)
+
 > **Repository**: `dazhn/homeproxy-xray` (`luci-app-homeproxy-xray`, v2.9.2)  
 > **Target Environment**: OpenWrt 23.05 / 24.10 / **25.12+** (`firewall4` + `nftables` + `ucode` + `LuCI JS`)  
 > **Core Engine**: Single-core **Xray-Core >= 26.x** (`aarch64` / `x86_64`)  
