@@ -114,6 +114,8 @@ start_service() {
 	# Reuse pre-validated config from reload_service if available, else generate/validate atomically
 	if [ -s "$RUN_DIR/xray-c.ready.json" ]; then
 		mv -f "$RUN_DIR/xray-c.ready.json" "$RUN_DIR/xray-c.json"
+		[ -s "$RUN_DIR/plan.ready.json" ] && mv -f "$RUN_DIR/plan.ready.json" "$RUN_DIR/plan.json"
+		[ -f "$RUN_DIR/force_proxy_domains.ready.txt" ] && mv -f "$RUN_DIR/force_proxy_domains.ready.txt" "$RUN_DIR/force_proxy_domains.txt"
 	else
 		local tmp_cfg="$RUN_DIR/xray-c.tmp.json"
 		if ! validate_client_config "$tmp_cfg"; then
@@ -276,6 +278,8 @@ reload_service() {
 			return 1
 		fi
 		mv -f "$probe_cfg" "$RUN_DIR/xray-c.ready.json"
+		[ -s "$RUN_DIR/plan.json" ] && mv -f "$RUN_DIR/plan.json" "$RUN_DIR/plan.ready.json"
+		[ -f "$RUN_DIR/force_proxy_domains.txt" ] && mv -f "$RUN_DIR/force_proxy_domains.txt" "$RUN_DIR/force_proxy_domains.ready.txt"
 	fi
 
 	log "Reloading service..."

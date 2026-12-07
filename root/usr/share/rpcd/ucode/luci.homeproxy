@@ -124,7 +124,7 @@ const methods = {
 				}
 
 				let filecontent = readfile(tmpcert);
-				if (is_binary(filecontent)) {
+				if (index(filecontent, '\0') !== -1) {
 					system(`rm -f ${tmpcert}`);
 					return { result: false, error: 'illegal file type: binary' };
 				}
@@ -132,7 +132,7 @@ const methods = {
 				/* Kanged from luci-proto-openconnect */
 				const beg = priv ? /^-----BEGIN (RSA|EC) PRIVATE KEY-----$/ : /^-----BEGIN CERTIFICATE-----$/,
 				      end = priv ? /^-----END (RSA|EC) PRIVATE KEY-----$/ : /^-----END CERTIFICATE-----$/,
-				      lines = split(trim(filecontent), /[\r\n]/);
+				      lines = filter(split(replace(trim(filecontent), /\r\n?/g, '\n'), '\n'), (l) => length(l) > 0);
 				let start = false, i;
 
 				for (i = 0; i < length(lines); i++) {

@@ -51,10 +51,10 @@ end
 
 local function spawn_cmd(cmd, timeout_ms)
     if ngx and ngx.pipe and ngx.pipe.spawn then
-        local ok, proc = pcall(ngx.pipe.spawn, cmd, {
-            stdout_read_timeout = timeout_ms or 30000
-        })
+        local ok, proc = pcall(ngx.pipe.spawn, cmd)
         if ok and proc then
+            local tm = timeout_ms or 30000
+            pcall(function() proc:set_timeouts(tm, tm, tm, tm) end)
             local out = proc:stdout_read_all() or ""
             pcall(function() proc:wait() end)
             return out
@@ -109,6 +109,8 @@ local function parse_dns_spec(raw, def_type, def_server, def_port, def_path)
     local host, port
     if hostport:sub(1, 1) == "[" then
         host, port = hostport:match("^%[([^%]]+)%]:?(%d*)$")
+    elseif hostport:find(":.*:") then
+        host, port = hostport, nil
     else
         host, port = hostport:match("^([^:]+):?(%d*)$")
     end
@@ -290,7 +292,7 @@ function M.get_all()
             balancer_probe_interval = cfg.balancer_probe_interval or "",
             log_level = cfg.log_level or "warn",
             gomemlimit = cfg.gomemlimit or "",
-            auto_flush_ct = cfg.auto_flush_ct or "0",
+            auto_flush_ct = cfg.auto_flush_conntrack or cfg.auto_flush_ct or "0",
             sniff_enabled = cfg.sniff_enabled or "1",
             sniff_route_only = cfg.sniff_route_only or "1"
         },
@@ -610,7 +612,7 @@ function M.save_dns_adv(params)
     if params.gomemlimit ~= nil then
         if trim(params.gomemlimit) ~= "" then c:set("homeproxy", "config", "gomemlimit", trim(params.gomemlimit)) else c:delete("homeproxy", "config", "gomemlimit") end
     end
-    if params.auto_flush_ct ~= nil then c:set("homeproxy", "config", "auto_flush_ct", tostring(params.auto_flush_ct)) end
+    if params.auto_flush_ct ~= nil then c:set("homeproxy", "config", "auto_flush_conntrack", tostring(params.auto_flush_ct)) end
 
     c:commit("homeproxy")
     reload_bg()
@@ -673,16 +675,12 @@ function M.save_rule(params)
     end
 
     if is_new then
-        local order = {}
         local ads_idx = nil
         c:foreach("homeproxy", "routing_rule", function(s)
-            if s[".name"] ~= id then
-                order[#order + 1] = s[".name"]
-                if s[".name"] == "rule_xray_ads" then ads_idx = #order end
-            end
+            if s[".name"] == "rule_xray_ads" then ads_idx = s[".index"] end
         end)
         if ads_idx then
-            c:reorder("homeproxy", id, ads_idx - 1)
+            c:reorder("homeproxy", id, ads_idx)
         end
     end
     c:commit("homeproxy")

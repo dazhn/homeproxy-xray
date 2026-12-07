@@ -110,13 +110,13 @@ function parse_uri(uri) {
 			return null;
 		case 'http':
 		case 'https':
-			url = parseURL('http://' + uri[1]) || {};
+			url = parseURL(uri[0] + '://' + uri[1]) || {};
 
 			config = {
 				label: url.hash ? urldecode(url.hash) : null,
 				type: 'http',
 				address: url.hostname,
-				port: url.port,
+				port: url.port || ((uri[0] === 'https') ? '443' : '80'),
 				username: url.username ? urldecode(url.username) : null,
 				password: url.password ? urldecode(url.password) : null,
 				tls: (uri[0] === 'https') ? '1' : '0'
@@ -126,7 +126,7 @@ function parse_uri(uri) {
 		case 'hysteria2':
 		case 'hy2':
 			/* https://v2.hysteria.network/docs/developers/URI-Scheme/ */
-			url = parseURL('http://' + uri[1]) || {};
+			url = parseURL('https://' + uri[1]) || {};
 			params = url.searchParams || {};
 
 			config = {
@@ -180,13 +180,17 @@ function parse_uri(uri) {
 			/* SIP002 format https://shadowsocks.org/guide/sip002.html */
 			url = parseURL('http://' + uri[1]) || {};
 
-			let ss_userinfo = {};
+			let ss_userinfo = [];
 			if (url.username && url.password)
 				/* User info encoded with URIComponent */
 				ss_userinfo = [url.username, urldecode(url.password)];
-			else if (url.username)
+			else if (url.username) {
 				/* User info encoded with base64 */
-				ss_userinfo = split(decodeBase64Str(urldecode(url.username)), ':', 2);
+				const dec_ui = decodeBase64Str(urldecode(url.username));
+				ss_userinfo = dec_ui ? split(dec_ui, ':', 2) : [];
+			}
+			if (!ss_userinfo || !ss_userinfo[0])
+				return null;
 
 			let ss_plugin;
 			if (url.search && url.searchParams.plugin)

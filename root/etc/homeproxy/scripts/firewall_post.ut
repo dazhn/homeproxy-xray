@@ -101,7 +101,7 @@ function normalize_list(val) {
 		return [];
 	if (type(val) === 'array')
 		return filter(val, (v) => !isEmpty(v));
-	return filter(split(trim('' + val), /[\s,]+/), (v) => !isEmpty(v));
+	return filter(split(trim('' + val), /[ \t\r\n,]+/), (v) => !isEmpty(v));
 }
 
 function split_v4_v6(val) {
@@ -166,8 +166,16 @@ function load_geoip_cidrs_by_tag(tags, need_v6) {
 
 	while (pos < n) {
 		const tag = rvar();
+		const twire = tag & 7;
+		if (twire !== 2) {
+			if (twire === 0) rvar();
+			else if (twire === 1) pos += 8;
+			else if (twire === 5) pos += 4;
+			else break;
+			continue;
+		}
 		const len = rvar();
-		const end = pos + len;
+		const end = (pos + len <= n) ? (pos + len) : n;
 		if (tag === 10) {
 			let cc = '';
 			let p = pos;
@@ -178,9 +186,9 @@ function load_geoip_cidrs_by_tag(tags, need_v6) {
 				const fn = f >> 3;
 				if (wire === 2) {
 					const flen = rvar();
-					const fend = pos + flen;
+					const fend = (pos + flen <= end) ? (pos + flen) : end;
 					if (fn === 1) {
-						cc = uc(substr(buf, pos, flen));
+						cc = uc(substr(buf, pos, fend - pos));
 						if (!want[cc])
 							break;
 					} else if (fn === 2 && want[cc]) {
@@ -204,16 +212,20 @@ function load_geoip_cidrs_by_tag(tags, need_v6) {
 								if (cfn === 2)
 									prefix = cv;
 								cp = pos;
+							} else if (cwire === 1) {
+								cp = pos + 8;
+							} else if (cwire === 5) {
+								cp = pos + 4;
 							} else {
 								break;
 							}
 						}
-						if (ip_len === 4 && ip_off >= 0) {
+						if (ip_len === 4 && ip_off >= 0 && ip_off + 4 <= cend) {
 							const cidr = sprintf('%d.%d.%d.%d/%d',
 								ord(buf, ip_off), ord(buf, ip_off + 1),
 								ord(buf, ip_off + 2), ord(buf, ip_off + 3), prefix);
 							push(by_tag[cc].v4, cidr);
-						} else if (need_v6 && ip_len === 16 && ip_off >= 0) {
+						} else if (need_v6 && ip_len === 16 && ip_off >= 0 && ip_off + 16 <= cend) {
 							const parts = [];
 							for (let k = 0; k < 16; k += 2)
 								push(parts, sprintf('%x', (ord(buf, ip_off + k) << 8) | ord(buf, ip_off + k + 1)));
@@ -224,6 +236,10 @@ function load_geoip_cidrs_by_tag(tags, need_v6) {
 				} else if (wire === 0) {
 					rvar();
 					p = pos;
+				} else if (wire === 1) {
+					p = pos + 8;
+				} else if (wire === 5) {
+					p = pos + 4;
 				} else {
 					break;
 				}
@@ -356,7 +372,7 @@ let dev_outbound_global_macs = {}, dev_outbound_global_v4s = {}, dev_outbound_gl
 function push_target_to(mac_arr, v4_arr, v6_arr, tgt) {
 	if (match(tgt, /^[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}$/))
 		push(mac_arr, lc(tgt));
-	else if (match(tgt, /^\d{1,3}(\.\d{1,3}){3}(\/\d{1,2})?$/))
+	else if (match(tgt, /^[0-9]{1,3}(\.[0-9]{1,3}){3}(\/[0-9]{1,2})?$/))
 		push(v4_arr, tgt);
 	else if (index(tgt, ':') !== -1)
 		push(v6_arr, tgt);
@@ -654,6 +670,7 @@ chain homeproxy_mangle_lanac {
 	{% endif %}
 
 	{% if (control_info.lan_proxy_mode === 'listed_only'): %}
+	iifname "lo" meta mark {{ tproxy_mark }} counter goto homeproxy_mangle_prerouting
 	{% if (!isEmpty(all_proxy_v4s)): %}
 	ip saddr {{ array_to_nftarr(all_proxy_v4s) }} counter goto homeproxy_mangle_prerouting
 	{% endif /* all_proxy_v4s */ %}
@@ -728,9 +745,9 @@ chain homeproxy_mangle_prerouting {
 	{% endfor /* dev_outbound_global_keys */ %}
 
 	{% if (!effective_global): %}
-	ip daddr @homeproxy_force_proxy_v4 counter goto homeproxy_mangle_tproxy
+	ip daddr @homeproxy_force_proxy_v4 counter goto homeproxy_mangle_tproxy_nft
 	{% if (ipv6_support === '1'): %}
-	ip6 daddr @homeproxy_force_proxy_v6 counter goto homeproxy_mangle_tproxy
+	ip6 daddr @homeproxy_force_proxy_v6 counter goto homeproxy_mangle_tproxy_nft
 	{% endif %}
 	{% endif %}
 

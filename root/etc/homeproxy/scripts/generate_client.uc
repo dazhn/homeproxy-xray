@@ -252,7 +252,7 @@ function format_port_spec(ports, port_ranges) {
 				if (!isEmpty(p))
 					push(items, replace(trim('' + p), /:/g, '-'));
 		} else if (!isEmpty(val)) {
-			for (let p in split(trim('' + val), /[\s,]+/))
+			for (let p in split(trim('' + val), /[ \t\r\n,]+/))
 				if (!isEmpty(p))
 					push(items, replace(p, /:/g, '-'));
 		}
@@ -559,7 +559,7 @@ function generate_outbound(node, custom_tag, extra_sockopt) {
 			}
 		}
 
-		if (node.tls === '1' || ntype === 'hysteria2') {
+		if (node.tls === '1' || node.tls_reality === '1' || ntype === 'hysteria2') {
 			if (node.tls_reality === '1') {
 				stream.security = 'reality';
 				stream.realitySettings = {
@@ -719,8 +719,8 @@ push(config.inbounds, {
 	settings: {}
 });
 
-const sniff_enabled = true;
-const sniff_route_only = true;
+const sniff_enabled = (uci.get(uciconfig, ucimain, 'sniff_enabled') !== '0');
+const sniff_route_only = (uci.get(uciconfig, ucimain, 'sniff_route_only') !== '0');
 const sniff_dest_override = ['http', 'tls', 'quic'];
 reserve_port(tproxy_port, 'tproxy-in');
 push(config.inbounds, {
@@ -953,12 +953,14 @@ uci.foreach(uciconfig, uciroutingnode, (cfg) => {
 			interface: cfg.bind_interface,
 			domainStrategy: map_sockopt_strategy(cfg.domain_strategy)
 		};
-		if (!isEmpty(cfg.outbound)) {
-			const dial_target = (cfg.outbound === 'urltest') ? null : ('cfg-' + (uci.get(uciconfig, cfg.outbound, 'node') || cfg.outbound) + '-out');
-			if (dial_target && dial_target !== 'direct-out' && dial_target !== 'block-out')
+		if (!isEmpty(cfg.outbound) && cfg.outbound !== 'direct-out' && cfg.outbound !== 'block-out' && cfg.outbound !== 'urltest') {
+			const up_node = uci.get(uciconfig, cfg.outbound, 'node') || cfg.outbound;
+			const dial_target = ensure_child_outbound(up_node);
+			if (dial_target)
 				extra_sockopt.dialerProxy = dial_target;
 		}
-		const out_tag = ensure_child_outbound(cfg.node, null, extra_sockopt);
+		const has_extra = !isEmpty(extra_sockopt.interface) || !isEmpty(extra_sockopt.domainStrategy) || !isEmpty(extra_sockopt.dialerProxy);
+		const out_tag = ensure_child_outbound(cfg.node, has_extra ? ('cfg-' + cfg['.name'] + '-out') : null, extra_sockopt);
 		if (out_tag)
 			custom_routing_node_outbounds[cfg['.name']] = out_tag;
 	}
@@ -972,7 +974,7 @@ if (type(raw_proxy_nodes) === 'array') {
 		if (!isEmpty(nid) && uci.get(uciconfig, nid) === 'node' && index(main_node_ids, nid) === -1)
 			push(main_node_ids, nid);
 } else if (!isEmpty(raw_proxy_nodes)) {
-	for (let nid in split(trim('' + raw_proxy_nodes), /[\s,]+/))
+	for (let nid in split(trim('' + raw_proxy_nodes), /[ \t\r\n,]+/))
 		if (!isEmpty(nid) && uci.get(uciconfig, nid) === 'node' && index(main_node_ids, nid) === -1)
 			push(main_node_ids, nid);
 }
@@ -1251,7 +1253,7 @@ uci.foreach(uciconfig, ucidnsserver, (cfg) => {
 		const raw_srv = trim('' + cfg.server);
 		if (raw_srv === 'local' || raw_srv === 'wan' || raw_srv === 'localhost')
 			return;
-		const parsed_u = match(raw_srv, /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//) ? parse_url(raw_srv) : null;
+		const parsed_u = match(raw_srv, /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//) ? parseURL(raw_srv) : null;
 		const srv_host = (parsed_u && !isEmpty(parsed_u.hostname)) ? parsed_u.hostname : raw_srv;
 		const clean_srv = replace(srv_host, /[\[\]]/g, '');
 		if (!parsed_static_hosts[clean_srv] && !parsed_static_hosts['full:' + clean_srv])
@@ -1308,7 +1310,7 @@ function detect_dns_outbound(raw_host) {
 	let h = lc(trim('' + raw_host));
 	if (h === 'local' || h === 'wan' || h === 'localhost')
 		return 'direct-out';
-	const pu = match(h, /^[a-z0-9+.-]+:\/\//) ? parse_url(h) : null;
+	const pu = match(h, /^[a-z0-9+.-]+:\/\//) ? parseURL(h) : null;
 	if (pu && !isEmpty(pu.hostname))
 		h = lc(pu.hostname);
 	h = replace(h, /[\[\]]/g, '');

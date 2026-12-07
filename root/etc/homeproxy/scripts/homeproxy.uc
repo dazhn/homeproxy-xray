@@ -178,7 +178,7 @@ export function decodeBase64Str(str) {
 	if (isEmpty(str))
 		return null;
 
-	str = trim(str);
+	str = replace(trim(str), /[ \t\r\n]+/g, '');
 	str = replace(str, '_', '/');
 	str = replace(str, '-', '+');
 
@@ -248,7 +248,7 @@ export function parseURL(url) {
 			return '';
 		});
 
-		if (match(objurl.userinfo, /^([A-Za-z0-9\+\-\_\.]|%[A-Za-z0-9]{2})+$/)) {
+		if (length(objurl.userinfo) > 0) {
 			objurl.username = objurl.userinfo;
 			delete objurl.userinfo;
 		} else {
