@@ -58,6 +58,8 @@
       ".hpgl-sec:last-child { margin-bottom: 0; }",
       ".hpgl-sec-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; color: var(--primary, #5272f7); margin-bottom: 10px; display: flex; align-items: center; justify-content: space-between; }",
       ".hpgl-grid-2c { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }",
+      ".hpgl-grid-geo { display: grid; grid-template-columns: 1.4fr 1fr; gap: 12px; align-items: stretch; margin-bottom: 10px; }",
+      "@media (max-width: 720px) { .hpgl-grid-geo { grid-template-columns: 1fr; } }",
       ".hpgl-grid-3c { display: grid; grid-template-columns: 1.2fr 0.8fr 1fr; gap: 10px; }",
       ".hpgl-field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px; }",
       ".hpgl-field:last-child { margin-bottom: 0; }",
@@ -98,7 +100,12 @@
       ".hpgl-addr { max-width: 210px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: Consolas, Monaco, monospace; font-size: 12px; color: var(--text-weak, #555); }",
       ".hpgl-node-name { font-weight: 500; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
       ".hpgl-empty { text-align: center; padding: 30px 12px; color: var(--text-weak, #888); font-size: 13px; }",
-      ".hpgl-pre { max-height: 440px; overflow: auto; margin: 0; padding: 14px; border-radius: 8px; background: #14171f; color: #e2e8f0; font-family: Consolas, Monaco, monospace; font-size: 12px; line-height: 1.55; white-space: pre-wrap; word-break: break-all; }",
+      ".hpgl-pre { max-height: 460px; overflow: auto; margin: 0; padding: 12px 14px; border-radius: 8px; background: #14171f; color: #e2e8f0; font-family: Consolas, Monaco, monospace; font-size: 12px; line-height: 1.6; white-space: pre-wrap; word-break: break-all; }",
+      ".hpgl-log-line { padding: 1px 4px; border-radius: 3px; }",
+      ".hpgl-log-line.err { color: #fca5a5; background: rgba(239,68,68,0.08); }",
+      ".hpgl-log-line.warn { color: #fcd34d; }",
+      ".hpgl-log-line.info { color: #93c5fd; }",
+      ".hpgl-log-hl { background: #facc15; color: #111827; padding: 0 2px; border-radius: 2px; font-weight: 700; }",
       ".hpgl-modal-mask { position: fixed; inset: 0; background: rgba(15,23,42,0.52); backdrop-filter: blur(2px); z-index: 9999; display: flex; align-items: center; justify-content: center; padding: 16px; }",
       ".hpgl-modal { background: var(--background-card, #fff); color: var(--text-regular, #141427); width: 660px; max-width: 100%; max-height: 88vh; border-radius: 12px; display: flex; flex-direction: column; box-shadow: 0 20px 50px rgba(15,23,42,0.28); overflow: hidden; border: 1px solid var(--border, rgba(140,140,140,0.22)); }",
       ".hpgl-modal-head { padding: 14px 18px; font-weight: 600; font-size: 15px; color: var(--text-title, inherit); border-bottom: 1px solid var(--border, rgba(140,140,140,0.18)); display: flex; justify-content: space-between; align-items: center; }",
@@ -515,7 +522,10 @@
         /* Logs */
         logSource: "xray-c",
         logLevel: "warn",
-        logText: ""
+        logText: "",
+        logQuery: "",
+        logQuickFilter: "all",
+        logAutoScroll: true
       };
     },
     computed: {
@@ -922,10 +932,18 @@
           self.toast(r && r.result ? self.t("已绑定静态租约 " + found.ip, "Static lease bound: " + found.ip) : self.t("绑定失败", "Bind failed"));
         });
       },
+      scrollLogsBottom: function () {
+        var self = this;
+        this.$nextTick(function () {
+          var el = self.$refs && self.$refs.logPre;
+          if (el) el.scrollTop = el.scrollHeight;
+        });
+      },
       loadLogs: function () {
         var self = this;
         this.callRpc("get_logs", { type: this.logSource }).then(function (r) {
-          self.logText = (r && r.content) ? r.content : self.t("日志为空。", "Log is empty.");
+          self.logText = (r && r.content) ? r.content : "";
+          if (self.logAutoScroll) self.scrollLogsBottom();
         });
       }
     },
@@ -1479,6 +1497,30 @@
       ]);
 
       /* Logs Tab */
+      var rawLogLines = this.logText ? this.logText.split(/\r?\n/).filter(function (l) { return l.length > 0; }) : [];
+      var qLog = (this.logQuery || "").trim().toLowerCase(), qf = this.logQuickFilter;
+      var filteredLogLines = rawLogLines.filter(function (line) {
+        var low = line.toLowerCase();
+        if (qf === "err" && low.indexOf("error") < 0 && low.indexOf("fail") < 0) return false;
+        if (qf === "warn" && low.indexOf("warn") < 0) return false;
+        if (qf === "dns" && low.indexOf("dns") < 0) return false;
+        if (qf === "route" && low.indexOf("route") < 0 && low.indexOf("outbound") < 0 && low.indexOf("proxy") < 0 && low.indexOf("direct") < 0) return false;
+        if (qLog && low.indexOf(qLog) < 0) return false;
+        return true;
+      });
+      var renderLogLine = function (line) {
+        var low = line.toLowerCase();
+        var cls = "hpgl-log-line" + (low.indexOf("[error]") >= 0 || low.indexOf("error]") >= 0 ? " err" : (low.indexOf("[warning]") >= 0 || low.indexOf("warn") >= 0 ? " warn" : (low.indexOf("[info]") >= 0 ? " info" : "")));
+        if (!qLog) return h("div", { class: cls }, line);
+        var parts = [], idx = 0, pos;
+        while ((pos = low.indexOf(qLog, idx)) >= 0) {
+          if (pos > idx) parts.push(line.slice(idx, pos));
+          parts.push(h("mark", { class: "hpgl-log-hl" }, line.slice(pos, pos + qLog.length)));
+          idx = pos + qLog.length;
+        }
+        if (idx < line.length) parts.push(line.slice(idx));
+        return h("div", { class: cls }, parts);
+      };
       var logsView = h("div", [
         h("div", { class: "hpgl-card" }, [
           h("div", { class: "hpgl-card-head" }, [
@@ -1487,17 +1529,51 @@
                 h("option", { attrs: { value: "xray-c" } }, this.t("Xray 客户端日志", "Xray Client Log")),
                 h("option", { attrs: { value: "homeproxy" } }, this.t("HomeProxy 日志", "HomeProxy Log"))
               ]),
-              h("select", { class: "hpgl-select", style: { width: "100px" }, domProps: { value: this.logLevel }, on: { change: function (e) { self.logLevel = e.target.value; self.callRpc("save_basic", { log_level: self.logLevel }).then(function () { self.toast(self.t("日志级别已更新", "Log level updated")); }); } } }, [
+              h("select", { class: "hpgl-select", style: { width: "96px" }, domProps: { value: this.logLevel }, on: { change: function (e) { self.logLevel = e.target.value; self.callRpc("save_basic", { log_level: self.logLevel }).then(function () { self.toast(self.t("日志级别已更新", "Log level updated")); }); } } }, [
                 h("option", { attrs: { value: "debug" } }, "Debug"),
                 h("option", { attrs: { value: "info" } }, "Info"),
                 h("option", { attrs: { value: "warn" } }, "Warn"),
                 h("option", { attrs: { value: "error" } }, "Error")
               ]),
               h("button", { class: "hpgl-btn sm", on: { click: this.loadLogs } }, this.t("刷新", "Refresh")),
+              h("button", { class: "hpgl-btn sm", on: { click: this.scrollLogsBottom } }, this.t("滚到底部", "Bottom")),
               h("button", { class: "hpgl-btn danger sm", on: { click: function () { self.callRpc("clean_log", { type: self.logSource }).then(function () { self.loadLogs(); }); } } }, this.t("清空日志", "Clean Log"))
+            ]),
+            h("div", { class: "hpgl-row", style: { gap: "6px", fontWeight: 500, fontSize: "12.5px" } }, [
+              h("span", this.t("自动滚底", "Auto-scroll")),
+              sw(this.logAutoScroll, function (v) { self.logAutoScroll = v; if (v) self.scrollLogsBottom(); })
             ])
           ]),
-          h("pre", { class: "hpgl-pre" }, this.logText || this.t("点击刷新加载日志...", "Click Refresh..."))
+          h("div", { class: "hpgl-row", style: { justifyContent: "space-between" } }, [
+            h("div", { class: "hpgl-row", style: { flex: 1, minWidth: "240px" } }, [
+              h("input", {
+                class: "hpgl-input",
+                style: { flex: 1, maxWidth: "340px" },
+                attrs: { type: "search", placeholder: this.t("匹配追踪关键词（域名 / IP / 错误信息）...", "Filter & highlight (domain / IP / keyword)...") },
+                domProps: { value: this.logQuery },
+                on: { input: function (e) { self.logQuery = e.target.value; if (self.logAutoScroll) self.scrollLogsBottom(); } }
+              }),
+              h("div", { class: "hpgl-row", style: { gap: "4px" } }, [
+                ["all", this.t("全部", "All")],
+                ["err", "Error"],
+                ["warn", "Warn"],
+                ["dns", "DNS"],
+                ["route", this.t("分流", "Route")]
+              ].map(function (it) {
+                var on = self.logQuickFilter === it[0];
+                return h("span", {
+                  class: "hpgl-pick-pill" + (on ? " on" : ""),
+                  on: { click: function () { self.logQuickFilter = it[0]; if (self.logAutoScroll) self.scrollLogsBottom(); } }
+                }, it[1]);
+              }))
+            ]),
+            h("span", { class: "hpgl-badge muted" }, this.t("匹配 ", "Matched ") + filteredLogLines.length + " / " + rawLogLines.length + this.t(" 行", " lines"))
+          ]),
+          h("div", { class: "hpgl-pre", ref: "logPre" },
+            filteredLogLines.length
+              ? filteredLogLines.map(renderLogLine)
+              : [h("div", { style: { opacity: 0.65 } }, rawLogLines.length ? this.t("没有匹配该条件的日志行。", "No matching log lines.") : this.t("日志为空。", "Log is empty."))]
+          )
         ])
       ]);
 
@@ -1747,7 +1823,7 @@
       };
 
       var ruleModalEl = this.ruleModal ? h("div", { class: "hpgl-modal-mask", on: { click: function (e) { if (e.target === e.currentTarget) self.ruleModal = null; } } }, [
-        h("div", { class: "hpgl-modal", style: { width: "760px" } }, [
+        h("div", { class: "hpgl-modal", style: { width: "860px" } }, [
           h("div", { class: "hpgl-modal-head" }, [
             h("div", { class: "hpgl-row", style: { gap: "10px" } }, [
               h("span", this.ruleModal.id ? this.t("编辑分流规则", "Edit Routing Rule") : this.t("新增分流规则", "Add Routing Rule")),
@@ -1792,22 +1868,24 @@
             /* Section 2: Match Conditions */
             h("div", { class: "hpgl-sec" }, [
               h("div", { class: "hpgl-sec-title" }, [h("span", this.t("匹配条件", "Match Conditions"))]),
-              this.ruleModal.engine === "xray" ? h("div", { class: "hpgl-field" }, [
-                h("span", { class: "hpgl-field-lbl" }, "GeoSite " + this.t("域名规则集", "Domain Lists")),
-                renderGeoPicker("geositeText", this.t("逗号分隔，支持手动输入任意 geosite 标签", "Comma-separated geosite tags"), GEOSITE_GROUPS, GEOSITE_QUICK)
-              ]) : null,
-              h("div", { class: "hpgl-field" }, [
-                h("span", { class: "hpgl-field-lbl" }, "GeoIP " + this.t("地址规则集", "IP Lists")),
-                renderGeoPicker("geoipText", this.t("逗号分隔，如 cn,private,us", "Comma-separated geoip tags"), GEOIP_GROUPS, GEOIP_QUICK)
-              ]),
-              h("div", { class: this.ruleModal.engine === "xray" ? "hpgl-grid-2c" : "", style: { marginBottom: "10px" } }, [
-                this.ruleModal.engine === "xray" ? h("div", { class: "hpgl-field", style: { marginBottom: 0 } }, [
-                  h("span", { class: "hpgl-field-lbl" }, this.t("自定义域名（每行一个或逗号分隔）", "Custom Domains")),
-                  h("textarea", { class: "hpgl-textarea", style: { fontFamily: "Consolas, Monaco, monospace", fontSize: "12.5px" }, attrs: { rows: 2, placeholder: "openai.com\nnetflix.com" }, domProps: { value: this.ruleModal.domainsText }, on: { input: function (e) { self.ruleModal.domainsText = e.target.value; } } })
-                ]) : null,
+              this.ruleModal.engine === "xray" ? h("div", { class: "hpgl-grid-geo" }, [
                 h("div", { class: "hpgl-field", style: { marginBottom: 0 } }, [
-                  h("span", { class: "hpgl-field-lbl" }, "IP / CIDR"),
-                  h("textarea", { class: "hpgl-textarea", style: { fontFamily: "Consolas, Monaco, monospace", fontSize: "12.5px" }, attrs: { rows: 2, placeholder: "1.1.1.1\n192.168.0.0/16" }, domProps: { value: this.ruleModal.cidrText }, on: { input: function (e) { self.ruleModal.cidrText = e.target.value; } } })
+                  h("span", { class: "hpgl-field-lbl" }, "GeoSite " + this.t("域名规则集", "Domain Lists")),
+                  renderGeoPicker("geositeText", this.t("逗号分隔，支持手动输入", "Comma-separated tags"), GEOSITE_GROUPS, GEOSITE_QUICK)
+                ]),
+                h("div", { class: "hpgl-field", style: { marginBottom: 0 } }, [
+                  h("span", { class: "hpgl-field-lbl" }, this.t("自定义域名（每行一个或逗号分隔）", "Custom Domains")),
+                  h("textarea", { class: "hpgl-textarea", style: { flex: 1, minHeight: "92px", fontFamily: "Consolas, Monaco, monospace", fontSize: "12.5px" }, attrs: { rows: 4, placeholder: "openai.com\nnetflix.com" }, domProps: { value: this.ruleModal.domainsText }, on: { input: function (e) { self.ruleModal.domainsText = e.target.value; } } })
+                ])
+              ]) : null,
+              h("div", { class: "hpgl-grid-geo" }, [
+                h("div", { class: "hpgl-field", style: { marginBottom: 0 } }, [
+                  h("span", { class: "hpgl-field-lbl" }, "GeoIP " + this.t("地址规则集", "IP Lists")),
+                  renderGeoPicker("geoipText", this.t("逗号分隔，如 cn,private", "Comma-separated tags"), GEOIP_GROUPS, GEOIP_QUICK)
+                ]),
+                h("div", { class: "hpgl-field", style: { marginBottom: 0 } }, [
+                  h("span", { class: "hpgl-field-lbl" }, this.t("自定义 IP / CIDR（每行一个或逗号分隔）", "Custom IP / CIDR")),
+                  h("textarea", { class: "hpgl-textarea", style: { flex: 1, minHeight: "74px", fontFamily: "Consolas, Monaco, monospace", fontSize: "12.5px" }, attrs: { rows: 3, placeholder: "1.1.1.1\n192.168.0.0/16" }, domProps: { value: this.ruleModal.cidrText }, on: { input: function (e) { self.ruleModal.cidrText = e.target.value; } } })
                 ])
               ]),
               h("div", { class: this.ruleModal.engine === "xray" ? "hpgl-grid-3c" : "hpgl-grid-2c" }, [
