@@ -9,33 +9,45 @@
     var st = document.createElement("style");
     st.id = "gl-hp-style";
     st.textContent = [
-      ".hpgl-wrap { padding: 4px 0 32px; font-size: 13.5px; line-height: 1.5; color: var(--text-regular, #141427); }",
-      ".hpgl-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; border-bottom: 1px solid var(--border, rgba(140,140,140,0.22)); padding-bottom: 10px; }",
-      ".hpgl-tab { padding: 7px 15px; border-radius: 6px; cursor: pointer; font-weight: 500; font-size: 13.5px; user-select: none; color: var(--text-weak, #555); transition: all .15s; }",
-      ".hpgl-tab:hover { color: var(--text-regular, #141427); background: var(--background-title, rgba(128,128,128,0.12)); }",
-      ".hpgl-tab.active { background: var(--primary, #5272f7); color: #fff; font-weight: 600; }",
-      ".hpgl-subtabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 10px; border-bottom: 1px solid var(--border, rgba(140,140,140,0.18)); padding-bottom: 8px; }",
-      ".hpgl-subtab { padding: 5px 12px; border-radius: 5px; cursor: pointer; font-size: 12.5px; color: var(--text-weak, #555); user-select: none; transition: all .12s; }",
-      ".hpgl-subtab:hover { color: var(--text-regular, #141427); background: var(--background-title, rgba(128,128,128,0.1)); }",
-      ".hpgl-subtab.active { background: var(--primary-background, rgba(82,114,247,0.16)); color: var(--primary, #5272f7); font-weight: 600; }",
-      ".hpgl-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; }",
-      "@media (max-width: 900px) { .hpgl-grid2 { grid-template-columns: 1fr; } }",
-      ".hpgl-card { border: 1px solid var(--border, rgba(140,140,140,0.24)); border-radius: 8px; padding: 14px 16px; background: var(--background-title, rgba(128,128,128,0.04)); display: flex; flex-direction: column; gap: 9px; }",
-      ".hpgl-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 600; font-size: 13.5px; color: var(--text-title, inherit); }",
-      ".hpgl-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; }",
-      ".hpgl-form-row { display: flex; align-items: center; gap: 10px; margin-bottom: 9px; }",
+      ".hpgl-wrap { padding: 4px 0 36px; font-size: 13.5px; line-height: 1.5; color: var(--text-regular, #141427); }",
+      ".hpgl-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 18px; border-bottom: 1px solid var(--border, #e5e7eb); }",
+      ".hpgl-tab { position: relative; padding: 10px 18px; cursor: pointer; font-weight: 500; font-size: 14px; user-select: none; color: var(--text-weak, #64748b); transition: color .15s; margin-bottom: -1px; border-bottom: 2px solid transparent; }",
+      ".hpgl-tab:hover { color: var(--text-regular, #141427); }",
+      ".hpgl-tab.active { color: var(--primary, #5272f7); font-weight: 600; border-bottom-color: var(--primary, #5272f7); }",
+      ".hpgl-subtabs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 18px 0 12px; }",
+      ".hpgl-subtab { padding: 6px 14px; border-radius: 6px; cursor: pointer; font-size: 13px; font-weight: 500; color: var(--text-weak, #64748b); background: var(--background-title, #f4f5f9); border: 1px solid transparent; user-select: none; transition: all .15s; }",
+      ".hpgl-subtab:hover { color: var(--text-regular, #141427); border-color: var(--border, #d2d2d6); }",
+      ".hpgl-subtab.active { background: var(--primary-background, #eef1fe); color: var(--primary, #5272f7); border-color: rgba(82,114,247,0.3); font-weight: 600; }",
+      ".hpgl-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-bottom: 18px; }",
+      "@media (max-width: 960px) { .hpgl-grid2 { grid-template-columns: 1fr; } }",
+      ".hpgl-card { border: 1px solid var(--border, #e2e4ec); border-radius: 10px; padding: 16px 18px; background: var(--background-card, #fff); box-shadow: 0 1px 3px rgba(15,23,42,0.03); display: flex; flex-direction: column; gap: 12px; }",
+      ".hpgl-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-weight: 600; font-size: 14px; color: var(--text-title, #1f1f3d); padding-bottom: 8px; border-bottom: 1px solid var(--border, rgba(140,140,140,0.14)); }",
+      ".hpgl-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }",
+      ".hpgl-metrics { display: flex; flex-wrap: wrap; gap: 6px; }",
+      ".hpgl-metric { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 6px; background: var(--background-title, #f4f5f9); font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-regular, inherit); }",
+      ".hpgl-metric-lbl { color: var(--text-weak, #64748b); font-weight: 500; }",
+      ".hpgl-form-row { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }",
+      ".hpgl-form-row:last-child { margin-bottom: 0; }",
       ".hpgl-form-row.top { align-items: flex-start; }",
-      ".hpgl-form-lbl { flex: 0 0 128px; font-weight: 600; font-size: 12.5px; white-space: nowrap; color: var(--text-regular, inherit); }",
+      ".hpgl-form-lbl { flex: 0 0 120px; font-weight: 500; font-size: 13px; white-space: nowrap; color: var(--text-weak, #555); }",
+      ".hpgl-form-lbl.sm { flex: 0 0 76px; }",
       ".hpgl-form-ctl { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }",
-      ".hpgl-hint { font-size: 11.5px; color: var(--text-weak, #666); width: 100%; margin-top: 2px; }",
-      ".hpgl-alert { padding: 10px 14px; border-radius: 6px; font-size: 12.5px; margin-bottom: 12px; border: 1px solid var(--warning, #d69e2e); background: var(--warning-background, rgba(191,135,0,0.12)); color: var(--text-regular, #b7791f); }",
-      ".hpgl-badge { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 10px; font-size: 12px; font-weight: 600; line-height: 1.4; }",
-      ".hpgl-badge.ok { background: rgba(0,200,181,0.16); color: var(--success, #00a091); }",
-      ".hpgl-badge.err { background: rgba(229,62,62,0.16); color: var(--error, #cf222e); }",
-      ".hpgl-badge.warn { background: rgba(214,158,46,0.18); color: var(--warning, #bf8700); }",
-      ".hpgl-badge.muted { background: var(--background-badge, rgba(128,128,128,0.16)); color: var(--text-regular, inherit); }",
-      ".hpgl-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 6px; border: 1px solid var(--border, rgba(140,140,140,0.24)); background: var(--background-card, transparent); font-size: 12px; }",
-      ".hpgl-tag { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 5px; background: var(--primary-background, rgba(82,114,247,0.14)); color: var(--primary, #5272f7); font-size: 12px; font-weight: 500; max-width: 100%; }",
+      ".hpgl-hint { font-size: 12px; color: var(--text-weak, #666); width: 100%; margin-top: 2px; }",
+      ".hpgl-alert { padding: 10px 14px; border-radius: 8px; font-size: 13px; margin-bottom: 14px; border: 1px solid var(--warning, #d69e2e); background: var(--warning-background, rgba(191,135,0,0.1)); color: var(--text-regular, #975a16); }",
+      ".hpgl-badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 12px; font-size: 12px; font-weight: 600; line-height: 1.45; white-space: nowrap; font-variant-numeric: tabular-nums; }",
+      ".hpgl-badge.ok { background: rgba(0,200,181,0.14); color: var(--success, #009688); }",
+      ".hpgl-badge.err { background: rgba(229,62,62,0.14); color: var(--error, #dc2626); }",
+      ".hpgl-badge.warn { background: rgba(214,158,46,0.16); color: var(--warning, #b7791f); }",
+      ".hpgl-badge.info { background: var(--primary-background, rgba(82,114,247,0.14)); color: var(--primary, #5272f7); }",
+      ".hpgl-badge.muted { background: var(--background-title, rgba(128,128,128,0.14)); color: var(--text-weak, #64748b); }",
+      ".hpgl-proto { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 11px; font-weight: 600; font-family: Consolas, Monaco, monospace; text-transform: uppercase; background: var(--background-title, #f1f3f9); color: var(--text-weak, #475569); border: 1px solid var(--border, rgba(140,140,140,0.2)); }",
+      ".hpgl-geo-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }",
+      ".hpgl-geo-tile { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 11px; border-radius: 8px; background: var(--background-title, #f5f6fa); border: 1px solid var(--border, rgba(140,140,140,0.16)); }",
+      ".hpgl-lat-grid { display: grid; grid-template-columns: 0.72fr 0.72fr 1.56fr; gap: 8px; }",
+      ".hpgl-lat-tile { display: flex; flex-direction: column; gap: 3px; padding: 7px 10px; border-radius: 8px; background: var(--background-title, #f5f6fa); border: 1px solid var(--border, rgba(140,140,140,0.14)); min-width: 0; }",
+      ".hpgl-lat-lbl { font-size: 11.5px; color: var(--text-weak, #64748b); }",
+      ".hpgl-lat-val { font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }",
+      ".hpgl-tag { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 6px; background: var(--primary-background, rgba(82,114,247,0.12)); color: var(--primary, #5272f7); font-size: 12px; font-weight: 500; max-width: 100%; }",
       ".hpgl-tag-x { cursor: pointer; font-weight: 700; opacity: 0.7; padding: 0 2px; }",
       ".hpgl-tag-x:hover { opacity: 1; color: var(--error, #cf222e); }",
       ".hpgl-pick-pills { display: flex; flex-wrap: wrap; gap: 5px; width: 100%; }",
@@ -47,36 +59,45 @@
       ".hpgl-switch.on { background: var(--primary, #5272f7); }",
       ".hpgl-switch.on::after { transform: translateX(17px); }",
       ".hpgl-switch:disabled { opacity: 0.5; cursor: not-allowed; }",
-      ".hpgl-btn { padding: 5px 12px; border-radius: 5px; border: 1px solid var(--border, rgba(140,140,140,0.35)); background: var(--background-card, transparent); color: var(--text-regular, inherit); cursor: pointer; font-size: 12.5px; font-weight: 500; white-space: nowrap; transition: all .15s; }",
+      ".hpgl-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 32px; padding: 0 13px; border-radius: 6px; border: 1px solid var(--border, #d2d2d6); background: var(--background-card, #fff); color: var(--text-regular, inherit); cursor: pointer; font-size: 12.5px; font-weight: 500; white-space: nowrap; transition: all .15s; }",
       ".hpgl-btn:hover:not(:disabled) { border-color: var(--primary, #5272f7); color: var(--primary, #5272f7); }",
-      ".hpgl-btn:disabled { opacity: 0.5; cursor: not-allowed; }",
+      ".hpgl-btn:disabled { opacity: 0.48; cursor: not-allowed; }",
       ".hpgl-btn.primary { background: var(--primary, #5272f7); color: #fff; border-color: var(--primary, #5272f7); }",
-      ".hpgl-btn.primary:hover:not(:disabled) { background: var(--primary-hover, #425bc6); color: #fff; }",
+      ".hpgl-btn.primary:hover:not(:disabled) { background: var(--primary-hover, #425bc6); border-color: var(--primary-hover, #425bc6); color: #fff; }",
       ".hpgl-btn.success { background: var(--success, #00c8b5); color: #fff; border-color: var(--success, #00c8b5); }",
       ".hpgl-btn.success:hover:not(:disabled) { background: var(--success-hover, #00a091); color: #fff; }",
-      ".hpgl-btn.danger { color: var(--error, #e53e3e); border-color: rgba(229,62,62,0.45); }",
-      ".hpgl-btn.danger:hover:not(:disabled) { background: rgba(229,62,62,0.1); color: var(--error, #e53e3e); border-color: var(--error, #e53e3e); }",
-      ".hpgl-btn.sm { padding: 3px 9px; font-size: 12px; }",
-      ".hpgl-input, .hpgl-select, .hpgl-textarea { width: 100%; box-sizing: border-box; padding: 5px 10px; border-radius: 5px; border: 1px solid var(--border, rgba(140,140,140,0.35)); background: var(--background-card, transparent); color: var(--text-regular, inherit); font-size: 12.5px; outline: none; transition: border-color .15s; }",
+      ".hpgl-btn.danger { color: var(--error, #e53e3e); border-color: rgba(229,62,62,0.38); }",
+      ".hpgl-btn.danger:hover:not(:disabled) { background: rgba(229,62,62,0.08); color: var(--error, #e53e3e); border-color: var(--error, #e53e3e); }",
+      ".hpgl-btn.ghost { border-color: transparent; background: transparent; color: var(--text-weak, #555); padding: 0 8px; }",
+      ".hpgl-btn.ghost:hover:not(:disabled) { background: var(--primary-background, rgba(82,114,247,0.1)); color: var(--primary, #5272f7); border-color: transparent; }",
+      ".hpgl-btn.ghost.danger { color: var(--error, #e53e3e); }",
+      ".hpgl-btn.ghost.danger:hover:not(:disabled) { background: rgba(229,62,62,0.1); color: var(--error, #e53e3e); }",
+      ".hpgl-btn.sm { height: 27px; padding: 0 10px; font-size: 12px; }",
+      ".hpgl-input, .hpgl-select, .hpgl-textarea { width: 100%; box-sizing: border-box; padding: 5px 10px; border-radius: 6px; border: 1px solid var(--border, #d2d2d6); background: var(--background-card, #fff); color: var(--text-regular, inherit); font-size: 13px; outline: none; transition: border-color .15s, box-shadow .15s; }",
       ".hpgl-input, .hpgl-select { height: 32px; }",
-      ".hpgl-input:focus, .hpgl-select:focus, .hpgl-textarea:focus { border-color: var(--primary, #5272f7); }",
+      ".hpgl-input:focus, .hpgl-select:focus, .hpgl-textarea:focus { border-color: var(--primary, #5272f7); box-shadow: 0 0 0 2px rgba(82,114,247,0.12); }",
       ".hpgl-select option { background: var(--background-card, #fff); color: var(--text-regular, #141427); }",
-      ".hpgl-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border: 1px solid var(--border, rgba(140,140,140,0.22)); border-radius: 6px; background: var(--background-title, rgba(128,128,128,0.03)); margin-bottom: 10px; }",
-      ".hpgl-table-wrap { width: 100%; overflow-x: auto; }",
-      ".hpgl-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }",
-      ".hpgl-table th, .hpgl-table td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--border, rgba(140,140,140,0.16)); color: var(--text-regular, inherit); }",
-      ".hpgl-table th { font-weight: 600; color: var(--text-weak, #555); background: var(--background-title, rgba(128,128,128,0.06)); white-space: nowrap; }",
-      ".hpgl-table tr.active-row { background: rgba(0,200,181,0.09); }",
-      ".hpgl-empty { text-align: center; padding: 26px 12px; color: var(--text-weak, #888); font-size: 13px; }",
-      ".hpgl-pre { max-height: 400px; overflow: auto; margin: 0; padding: 12px; border-radius: 6px; background: #14171f; color: #e2e8f0; font-family: Consolas, Monaco, monospace; font-size: 12px; white-space: pre-wrap; word-break: break-all; }",
-      ".hpgl-modal-mask { position: fixed; inset: 0; background: rgba(0,0,0,0.55); z-index: 9999; display: flex; align-items: center; justify-content: center; padding: 16px; }",
-      ".hpgl-modal { background: var(--background-card, #fff); color: var(--text-regular, #141427); width: 660px; max-width: 100%; max-height: 88vh; border-radius: 10px; display: flex; flex-direction: column; box-shadow: 0 12px 32px rgba(0,0,0,0.35); overflow: hidden; border: 1px solid var(--border, rgba(140,140,140,0.25)); }",
-      ".hpgl-modal-head { padding: 12px 16px; font-weight: 600; font-size: 15px; color: var(--text-title, inherit); border-bottom: 1px solid var(--border, rgba(140,140,140,0.2)); display: flex; justify-content: space-between; align-items: center; }",
-      ".hpgl-modal-body { padding: 14px 16px; overflow-y: auto; flex: 1; }",
-      ".hpgl-modal-foot { padding: 10px 16px; border-top: 1px solid var(--border, rgba(140,140,140,0.2)); display: flex; justify-content: flex-end; gap: 8px; }",
+      ".hpgl-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border: 1px solid var(--border, #e2e4ec); border-bottom: none; border-radius: 10px 10px 0 0; background: var(--background-title, #f7f8fc); }",
+      ".hpgl-table-wrap { width: 100%; overflow-x: auto; border: 1px solid var(--border, #e2e4ec); border-radius: 0 0 10px 10px; background: var(--background-card, #fff); }",
+      ".hpgl-table-wrap.full { border-radius: 8px; }",
+      ".hpgl-table { width: 100%; border-collapse: collapse; font-size: 13px; }",
+      ".hpgl-table th, .hpgl-table td { padding: 9px 12px; text-align: left; border-bottom: 1px solid var(--border, rgba(140,140,140,0.14)); color: var(--text-regular, inherit); vertical-align: middle; }",
+      ".hpgl-table tbody tr:last-child td { border-bottom: none; }",
+      ".hpgl-table tbody tr:hover { background: var(--background-title, rgba(82,114,247,0.03)); }",
+      ".hpgl-table th { font-weight: 600; font-size: 12px; color: var(--text-weak, #64748b); background: var(--background-title, #f7f8fc); white-space: nowrap; }",
+      ".hpgl-table tr.active-row { background: rgba(0,200,181,0.07); }",
+      ".hpgl-addr { max-width: 210px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: Consolas, Monaco, monospace; font-size: 12px; color: var(--text-weak, #555); }",
+      ".hpgl-node-name { font-weight: 500; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
+      ".hpgl-empty { text-align: center; padding: 30px 12px; color: var(--text-weak, #888); font-size: 13px; }",
+      ".hpgl-pre { max-height: 440px; overflow: auto; margin: 0; padding: 14px; border-radius: 8px; background: #14171f; color: #e2e8f0; font-family: Consolas, Monaco, monospace; font-size: 12px; line-height: 1.55; white-space: pre-wrap; word-break: break-all; }",
+      ".hpgl-modal-mask { position: fixed; inset: 0; background: rgba(15,23,42,0.52); backdrop-filter: blur(2px); z-index: 9999; display: flex; align-items: center; justify-content: center; padding: 16px; }",
+      ".hpgl-modal { background: var(--background-card, #fff); color: var(--text-regular, #141427); width: 660px; max-width: 100%; max-height: 88vh; border-radius: 12px; display: flex; flex-direction: column; box-shadow: 0 20px 50px rgba(15,23,42,0.28); overflow: hidden; border: 1px solid var(--border, rgba(140,140,140,0.22)); }",
+      ".hpgl-modal-head { padding: 14px 18px; font-weight: 600; font-size: 15px; color: var(--text-title, inherit); border-bottom: 1px solid var(--border, rgba(140,140,140,0.18)); display: flex; justify-content: space-between; align-items: center; }",
+      ".hpgl-modal-body { padding: 16px 18px; overflow-y: auto; flex: 1; }",
+      ".hpgl-modal-foot { padding: 12px 18px; border-top: 1px solid var(--border, rgba(140,140,140,0.18)); display: flex; justify-content: flex-end; gap: 8px; background: var(--background-title, rgba(128,128,128,0.03)); }",
       ".hpgl-qr-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }",
-      ".hpgl-qr-card { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px; border: 1px solid var(--border, rgba(140,140,140,0.24)); border-radius: 8px; }",
-      ".hpgl-toast { position: fixed; bottom: 24px; right: 24px; z-index: 10000; padding: 10px 18px; border-radius: 8px; background: var(--primary, #5272f7); color: #fff; font-weight: 500; box-shadow: 0 6px 18px rgba(0,0,0,0.25); }"
+      ".hpgl-qr-card { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px; border: 1px solid var(--border, rgba(140,140,140,0.22)); border-radius: 8px; }",
+      ".hpgl-toast { position: fixed; bottom: 24px; right: 24px; z-index: 10000; padding: 10px 18px; border-radius: 8px; background: var(--primary, #5272f7); color: #fff; font-weight: 500; box-shadow: 0 8px 24px rgba(15,23,42,0.25); }"
     ].join("\n");
     document.head.appendChild(st);
   }
@@ -924,59 +945,62 @@
       if (cfg.proxy_nodes && cfg.proxy_nodes.length > 1 && cfg.balancer_strategy && cfg.balancer_strategy !== "disabled")
         activeLbl += " (+" + (cfg.proxy_nodes.length - 1) + " · " + cfg.balancer_strategy + ")";
 
-      var card1 = h("div", { class: "hpgl-card", style: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" } }, [
-        h("div", { style: { display: "flex", flexDirection: "column", gap: "7px", flex: 1, minWidth: 0 } }, [
-          h("div", { class: "hpgl-card-head" }, [h("span", this.t("代理状态", "Proxy Status"))]),
-          h("div", [
-            h("span", { class: "hpgl-badge " + (rt.running ? "ok" : "err") },
-              (rt.running ? "● Xray " : "○ Xray ") + (ft.version ? ("v" + ft.version + " ") : "") + (rt.running ? this.t("运行中", "RUNNING") : this.t("未运行", "STOPPED")))
-          ]),
-          h("div", { class: "hpgl-row" }, [
-            rt.pid > 0 ? h("span", { class: "hpgl-badge muted" }, "PID " + rt.pid + " · " + (rt.rss_mb || 0) + " MB") : null,
-            rt.user ? h("span", { class: "hpgl-badge " + (rt.user === "homeproxy" ? "ok" : "warn") }, rt.user) : null,
-            rt.dns_guard_active ? h("span", { class: "hpgl-badge ok" }, "DNS-Guard OK") : null
-          ]),
-          h("div", { class: "hpgl-row" }, [
-            h("span", this.t("当前节点：", "Active Node: ")),
-            h("strong", { style: { wordBreak: "break-word" } }, activeLbl)
-          ]),
-          (ft.mem_total_mb && ft.mem_total_mb <= 128) ? h("div", { style: { fontSize: "11.5px", color: "#bf8700" } }, this.t("低内存 (" + ft.mem_total_mb + "MB)：建议在高级设置中配置 GOMEMLIMIT", "Low RAM: recommend setting GOMEMLIMIT")) : null
+      var card1 = h("div", { class: "hpgl-card" }, [
+        h("div", { class: "hpgl-card-head" }, [
+          h("span", this.t("代理状态", "Proxy Status")),
+          h("span", { class: "hpgl-badge " + (rt.running ? "ok" : "err") },
+            (rt.running ? "● Xray " : "○ Xray ") + (ft.version ? ("v" + ft.version + " ") : "") + (rt.running ? this.t("运行中", "RUNNING") : this.t("未运行", "STOPPED")))
         ]),
-        h("div", { style: { display: "flex", flexDirection: "column", gap: "5px", flexShrink: 0 } }, [
-          h("button", { class: "hpgl-btn success sm", attrs: { disabled: this.busyAction }, on: { click: function () { self.doService("start"); } } }, this.t("启动", "Start")),
+        h("div", { class: "hpgl-metrics" }, [
+          rt.pid > 0 ? h("span", { class: "hpgl-metric" }, [h("span", { class: "hpgl-metric-lbl" }, "PID"), h("strong", String(rt.pid))]) : null,
+          rt.pid > 0 ? h("span", { class: "hpgl-metric" }, [h("span", { class: "hpgl-metric-lbl" }, this.t("内存", "RAM")), h("strong", (rt.rss_mb || 0) + " MB")]) : null,
+          rt.user ? h("span", { class: "hpgl-metric" }, [h("span", { class: "hpgl-metric-lbl" }, this.t("用户", "User")), h("strong", rt.user)]) : null,
+          rt.dns_guard_active ? h("span", { class: "hpgl-badge ok" }, "DNS-Guard OK") : null
+        ]),
+        h("div", { class: "hpgl-row", style: { fontSize: "12.5px" } }, [
+          h("span", { style: { color: "var(--text-weak, #64748b)", whiteSpace: "nowrap" } }, this.t("当前节点", "Active Node")),
+          h("strong", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1 }, attrs: { title: activeLbl } }, activeLbl)
+        ]),
+        (ft.mem_total_mb && ft.mem_total_mb <= 128) ? h("div", { style: { fontSize: "11.5px", color: "var(--warning, #bf8700)" } }, this.t("低内存 (" + ft.mem_total_mb + "MB)：建议在高级设置中配置 GOMEMLIMIT", "Low RAM: recommend setting GOMEMLIMIT")) : null,
+        h("div", { class: "hpgl-row", style: { marginTop: "auto", paddingTop: "4px" } }, [
+          h("button", { class: "hpgl-btn sm" + (rt.running ? "" : " success"), attrs: { disabled: this.busyAction }, on: { click: function () { self.doService("start"); } } }, this.t("启动", "Start")),
           h("button", { class: "hpgl-btn danger sm", attrs: { disabled: this.busyAction }, on: { click: function () { self.doService("stop"); } } }, this.t("停止", "Stop")),
           h("button", { class: "hpgl-btn primary sm", attrs: { disabled: this.busyAction }, on: { click: function () { self.doService("reload"); } } }, this.t("重载", "Reload")),
-          ft.hp_has_conntrack ? h("button", { class: "hpgl-btn sm", on: { click: function () { self.callRpc("conntrack_flush").then(function () { self.toast(self.t("已清空连接跟踪表", "Conntrack flushed")); }); } } }, this.t("清空 CT", "Flush CT")) : null
+          ft.hp_has_conntrack ? h("button", { class: "hpgl-btn sm", style: { marginLeft: "auto" }, on: { click: function () { self.callRpc("conntrack_flush").then(function () { self.toast(self.t("已清空连接跟踪表", "Conntrack flushed")); }); } } }, this.t("清空 CT", "Flush CT")) : null
         ])
       ]);
 
       /* Card 2: Transparent Proxy + Running Mode + Region Settings */
       var card2 = h("div", { class: "hpgl-card" }, [
         h("div", { class: "hpgl-card-head" }, [
-          h("label", { style: { display: "inline-flex", alignItems: "center", gap: "8px", cursor: "pointer" } }, [
+          h("div", { class: "hpgl-row", style: { gap: "10px" } }, [
             h("span", this.t("透明代理", "Transparent Proxy")),
             sw(cfg.enabled === "1", function (v) { self.doService(v ? "start" : "stop"); }, this.busyAction)
           ]),
           h("span", { class: "hpgl-badge " + (isForcedGlobal ? "err" : (isGlobal ? "warn" : "ok")) },
-            isForcedGlobal ? this.t("强制全局（无 GeoData）", "Forced Global (No GeoData)") : (isGlobal ? this.t("全局模式", "Global Mode") : this.t("代理模式", "Proxy Mode")))
+            isForcedGlobal ? this.t("强制全局（无 GeoData）", "Forced Global") : (isGlobal ? this.t("全局模式", "Global Mode") : this.t("代理模式", "Proxy Mode")))
         ]),
-        h("div", { class: "hpgl-row" }, [
-          h("strong", { style: { whiteSpace: "nowrap" } }, this.t("运行模式", "Running Mode")),
-          h("select", { class: "hpgl-select", style: { flex: 1, minWidth: "120px" }, domProps: { value: this.selMode }, on: { change: function (e) { self.selMode = e.target.value; } } }, [
-            h("option", { attrs: { value: "proxy", disabled: isForcedGlobal } }, this.t("代理模式", "Proxy Mode")),
-            h("option", { attrs: { value: "global" } }, this.t("全局模式", "Global Mode"))
-          ]),
-          h("button", { class: "hpgl-btn primary sm", on: { click: this.doSwitchMode } }, this.t("切换", "Switch"))
+        h("div", { class: "hpgl-form-row" }, [
+          h("span", { class: "hpgl-form-lbl sm" }, this.t("运行模式", "Mode")),
+          h("div", { class: "hpgl-form-ctl", style: { flexWrap: "nowrap" } }, [
+            h("select", { class: "hpgl-select", style: { flex: 1 }, domProps: { value: this.selMode }, on: { change: function (e) { self.selMode = e.target.value; } } }, [
+              h("option", { attrs: { value: "proxy", disabled: isForcedGlobal } }, this.t("代理模式", "Proxy Mode")),
+              h("option", { attrs: { value: "global" } }, this.t("全局模式", "Global Mode"))
+            ]),
+            h("button", { class: "hpgl-btn primary sm", on: { click: this.doSwitchMode } }, this.t("切换", "Switch"))
+          ])
         ]),
         isForcedGlobal
           ? h("div", { class: "hpgl-row" }, [h("span", { class: "hpgl-badge warn" }, this.t("缺少 GeoData，请先更新下方 GeoIP 与 GeoSite 以启用地区设置", "Update GeoIP & GeoSite below to enable Region Settings"))])
           : (isGlobal
-            ? h("div", { style: { fontSize: "12px", opacity: 0.78 } }, this.t("所有非局域网流量均通过代理转发（分流配置已锁定）。", "All non-LAN traffic is forwarded through proxy (config locked)."))
-            : h("div", { class: "hpgl-row" }, [
-              h("strong", { style: { whiteSpace: "nowrap" } }, this.t("地区设置", "Region Settings")),
-              h("select", { class: "hpgl-select", style: { flex: 1, minWidth: "120px" }, domProps: { value: this.selRegion }, on: { change: function (e) { self.selRegion = e.target.value; } } },
-                REGIONS.map(function (r) { return h("option", { attrs: { value: r[0] } }, r[1]); })),
-              h("button", { class: "hpgl-btn sm", on: { click: this.openPresetConfirm } }, this.t("应用", "Apply"))
+            ? h("div", { style: { fontSize: "12.5px", color: "var(--text-weak, #64748b)" } }, this.t("所有非局域网流量均通过代理转发（分流配置已锁定）。", "All non-LAN traffic is forwarded through proxy (config locked)."))
+            : h("div", { class: "hpgl-form-row" }, [
+              h("span", { class: "hpgl-form-lbl sm" }, this.t("地区设置", "Region")),
+              h("div", { class: "hpgl-form-ctl", style: { flexWrap: "nowrap" } }, [
+                h("select", { class: "hpgl-select", style: { flex: 1 }, domProps: { value: this.selRegion }, on: { change: function (e) { self.selRegion = e.target.value; } } },
+                  REGIONS.map(function (r) { return h("option", { attrs: { value: r[0] } }, r[1]); })),
+                h("button", { class: "hpgl-btn sm", on: { click: this.openPresetConfirm } }, this.t("应用", "Apply"))
+              ])
             ]))
       ]);
 
@@ -986,19 +1010,19 @@
           h("span", this.t("节点与代理选项", "Proxy & Node Options")),
           h("button", { class: "hpgl-btn primary sm", on: { click: this.doSaveBasic } }, this.t("保存", "Save"))
         ]),
-        h("div", { class: "hpgl-form-row", style: { marginBottom: "2px" } }, [
-          h("span", { class: "hpgl-form-lbl", style: { flex: "0 0 88px" } }, this.t("IPv6 支持", "IPv6 Support")),
+        h("div", { class: "hpgl-form-row" }, [
+          h("span", { class: "hpgl-form-lbl sm" }, this.t("IPv6 支持", "IPv6")),
           h("div", { class: "hpgl-form-ctl" }, [
             sw(this.basicForm.ipv6_support === "1", function (v) { self.basicForm.ipv6_support = v ? "1" : "0"; })
           ])
         ]),
-        h("div", { class: "hpgl-form-row top", style: { marginBottom: "2px" } }, [
-          h("span", { class: "hpgl-form-lbl", style: { flex: "0 0 88px", paddingTop: "4px" } }, this.t("代理节点", "Proxy Nodes")),
-          h("div", { class: "hpgl-form-ctl", style: { flexDirection: "column", alignItems: "stretch", gap: "5px" } }, [
-            this.basicForm.proxy_nodes.length ? h("div", { class: "hpgl-row", style: { gap: "4px" } },
+        h("div", { class: "hpgl-form-row top" }, [
+          h("span", { class: "hpgl-form-lbl sm", style: { paddingTop: "5px" } }, this.t("代理节点", "Nodes")),
+          h("div", { class: "hpgl-form-ctl", style: { flexDirection: "column", alignItems: "stretch", gap: "6px" } }, [
+            this.basicForm.proxy_nodes.length ? h("div", { class: "hpgl-row", style: { gap: "5px" } },
               this.basicForm.proxy_nodes.map(function (nid, idx) {
                 return h("span", { class: "hpgl-tag" }, [
-                  h("span", (idx === 0 ? "★ " : "") + (self.nodeMap[nid] || nid)),
+                  h("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, (idx === 0 ? "★ " : "") + (self.nodeMap[nid] || nid)),
                   h("span", { class: "hpgl-tag-x", on: { click: function () { self.basicForm.proxy_nodes.splice(idx, 1); } } }, "×")
                 ]);
               })) : null,
@@ -1017,8 +1041,8 @@
             ))
           ])
         ]),
-        h("div", { class: "hpgl-form-row", style: { marginBottom: "0" } }, [
-          h("span", { class: "hpgl-form-lbl", style: { flex: "0 0 88px" } }, this.t("负载均衡", "Load Balancing")),
+        h("div", { class: "hpgl-form-row" }, [
+          h("span", { class: "hpgl-form-lbl sm" }, this.t("负载均衡", "Balancer")),
           h("div", { class: "hpgl-form-ctl" }, [
             h("select", { class: "hpgl-select", domProps: { value: this.basicForm.balancer_strategy }, on: { change: function (e) { self.basicForm.balancer_strategy = e.target.value; } } }, [
               h("option", { attrs: { value: "disabled" } }, this.t("禁用（仅主节点）", "Disabled (Primary only)")),
@@ -1028,38 +1052,52 @@
             ])
           ])
         ]),
-        this.basicForm.balancer_strategy === "leastPing" ? h("div", { class: "hpgl-row", style: { marginTop: "4px" } }, [
+        this.basicForm.balancer_strategy === "leastPing" ? h("div", { class: "hpgl-row" }, [
           h("input", { class: "hpgl-input", style: { flex: 2 }, attrs: { placeholder: "https://www.google.com/generate_204" }, domProps: { value: this.basicForm.balancer_probe_url }, on: { input: function (e) { self.basicForm.balancer_probe_url = e.target.value; } } }),
           h("input", { class: "hpgl-input", style: { flex: 1, maxWidth: "90px" }, attrs: { placeholder: "180s" }, domProps: { value: this.basicForm.balancer_probe_interval }, on: { input: function (e) { self.basicForm.balancer_probe_interval = e.target.value; } } })
         ]) : null
       ]);
 
-      /* Card 4: GeoIP/GeoSite (one row) + Latency Test (Baidu + Google + Exit IP on one row) */
+      /* Card 4: GeoData + Connectivity & Exit IP */
+      var latColor = function (cls) {
+        if (cls === "ok") return "var(--success, #009688)";
+        if (cls === "warn") return "var(--warning, #b7791f)";
+        if (cls === "err") return "var(--error, #dc2626)";
+        return "var(--text-weak, #64748b)";
+      };
       var card4 = h("div", { class: "hpgl-card" }, [
-        h("div", { class: "hpgl-row" }, [
-          h("div", { class: "hpgl-chip" }, [
-            h("strong", "GeoIP"),
-            h("span", { class: "hpgl-badge " + (st.geoip && st.geoip.version ? "ok" : "err") }, (st.geoip && st.geoip.version) || this.t("未找到", "missing")),
-            h("button", { class: "hpgl-btn primary sm", attrs: { disabled: !!this.updatingRes.geoip }, on: { click: function () { self.doUpdateRes("geoip"); } } }, this.updatingRes.geoip ? "..." : this.t("更新", "Update"))
+        h("div", { class: "hpgl-card-head" }, [
+          h("span", this.t("规则库与连通性", "GeoData & Connectivity")),
+          h("button", { class: "hpgl-btn primary sm", attrs: { disabled: this.testingLat }, on: { click: this.doTestLatency } }, this.testingLat ? "..." : this.t("全部测试", "Test All"))
+        ]),
+        h("div", { class: "hpgl-geo-grid" }, [
+          h("div", { class: "hpgl-geo-tile" }, [
+            h("div", { style: { minWidth: 0 } }, [
+              h("div", { style: { fontSize: "11.5px", color: "var(--text-weak, #64748b)" } }, "GeoIP"),
+              h("div", { style: { fontSize: "12.5px", fontWeight: 600, color: (st.geoip && st.geoip.version) ? "var(--success, #009688)" : "var(--error, #dc2626)", fontVariantNumeric: "tabular-nums" } }, (st.geoip && st.geoip.version) || this.t("未找到", "missing"))
+            ]),
+            h("button", { class: "hpgl-btn sm", attrs: { disabled: !!this.updatingRes.geoip }, on: { click: function () { self.doUpdateRes("geoip"); } } }, this.updatingRes.geoip ? "..." : this.t("更新", "Update"))
           ]),
-          h("div", { class: "hpgl-chip" }, [
-            h("strong", "GeoSite"),
-            h("span", { class: "hpgl-badge " + (st.geosite && st.geosite.version ? "ok" : "err") }, (st.geosite && st.geosite.version) || this.t("未找到", "missing")),
-            h("button", { class: "hpgl-btn primary sm", attrs: { disabled: !!this.updatingRes.geosite }, on: { click: function () { self.doUpdateRes("geosite"); } } }, this.updatingRes.geosite ? "..." : this.t("更新", "Update"))
+          h("div", { class: "hpgl-geo-tile" }, [
+            h("div", { style: { minWidth: 0 } }, [
+              h("div", { style: { fontSize: "11.5px", color: "var(--text-weak, #64748b)" } }, "GeoSite"),
+              h("div", { style: { fontSize: "12.5px", fontWeight: 600, color: (st.geosite && st.geosite.version) ? "var(--success, #009688)" : "var(--error, #dc2626)", fontVariantNumeric: "tabular-nums" } }, (st.geosite && st.geosite.version) || this.t("未找到", "missing"))
+            ]),
+            h("button", { class: "hpgl-btn sm", attrs: { disabled: !!this.updatingRes.geosite }, on: { click: function () { self.doUpdateRes("geosite"); } } }, this.updatingRes.geosite ? "..." : this.t("更新", "Update"))
           ])
         ]),
-        h("div", { style: { borderTop: "1px solid rgba(140,140,140,0.18)", paddingTop: "8px", display: "flex", flexDirection: "column", gap: "8px" } }, [
-          h("div", { class: "hpgl-card-head" }, [
-            h("span", this.t("延迟测试", "Latency Test")),
-            h("button", { class: "hpgl-btn primary sm", attrs: { disabled: this.testingLat }, on: { click: this.doTestLatency } }, this.testingLat ? "..." : this.t("全部测试", "Test All"))
+        h("div", { class: "hpgl-lat-grid" }, [
+          h("div", { class: "hpgl-lat-tile" }, [
+            h("span", { class: "hpgl-lat-lbl" }, this.t("百度", "BaiDu")),
+            h("span", { class: "hpgl-lat-val", style: { color: latColor(this.latBaidu.cls) } }, this.latBaidu.txt)
           ]),
-          h("div", { class: "hpgl-row" }, [
-            h("div", { class: "hpgl-chip" }, [h("span", this.t("百度", "BaiDu")), h("span", { class: "hpgl-badge " + this.latBaidu.cls }, this.latBaidu.txt)]),
-            h("div", { class: "hpgl-chip" }, [h("span", "Google"), h("span", { class: "hpgl-badge " + this.latGoogle.cls }, this.latGoogle.txt)]),
-            h("div", { class: "hpgl-chip", style: { cursor: "pointer" }, attrs: { title: this.exitIp.tip || this.t("点击刷新代理出口 IP", "Click to refresh Exit IP") }, on: { click: this.refreshExitIp } }, [
-              h("span", this.t("代理出口", "Exit IP")),
-              h("span", { class: "hpgl-badge " + this.exitIp.cls }, this.exitIp.txt)
-            ])
+          h("div", { class: "hpgl-lat-tile" }, [
+            h("span", { class: "hpgl-lat-lbl" }, "Google"),
+            h("span", { class: "hpgl-lat-val", style: { color: latColor(this.latGoogle.cls) } }, this.latGoogle.txt)
+          ]),
+          h("div", { class: "hpgl-lat-tile", style: { cursor: "pointer" }, attrs: { title: this.exitIp.tip || this.t("点击刷新代理出口 IP", "Click to refresh Exit IP") }, on: { click: this.refreshExitIp } }, [
+            h("span", { class: "hpgl-lat-lbl" }, this.t("代理出口", "Exit IP")),
+            h("span", { class: "hpgl-lat-val", style: { color: latColor(this.exitIp.cls) } }, this.exitIp.txt)
           ])
         ])
       ]);
@@ -1158,22 +1196,22 @@
               h("tbody", this.visibleNodes.length ? this.visibleNodes.map(function (n) {
                 var isCur = cfg.main_node === n.id, tp = self.tcpingMap[n.id];
                 return h("tr", { class: isCur ? "active-row" : "" }, [
-                  h("td", n.label),
-                  h("td", [
+                  h("td", [h("div", { class: "hpgl-node-name", attrs: { title: n.label } }, n.label)]),
+                  h("td", { style: { whiteSpace: "nowrap" } }, [
                     isCur
                       ? h("span", { class: "hpgl-badge ok" }, "● " + self.t("当前", "Current"))
                       : h("button", { class: "hpgl-btn sm primary", on: { click: function () { self.doActivateNode(n.id); } } }, self.t("启用", "Activate"))
                   ]),
-                  h("td", n.type),
-                  h("td", n.address),
-                  h("td", n.port),
-                  h("td", [
-                    h("button", { class: "hpgl-btn sm", style: tp && tp.cls ? { color: tp.cls, fontWeight: 600 } : {}, on: { click: function () { self.doNodeTcping(n.id); } } }, tp ? tp.txt : self.t("测试", "Test"))
+                  h("td", [h("span", { class: "hpgl-proto" }, n.type === "shadowsocks" ? "SS" : (n.type === "hysteria2" ? "HY2" : (n.type || "NODE")))]),
+                  h("td", [h("div", { class: "hpgl-addr", attrs: { title: n.address } }, n.address)]),
+                  h("td", { style: { fontVariantNumeric: "tabular-nums" } }, n.port),
+                  h("td", { style: { whiteSpace: "nowrap" } }, [
+                    h("button", { class: "hpgl-btn ghost sm", style: tp && tp.cls ? { color: tp.cls, fontWeight: 600 } : {}, on: { click: function () { self.doNodeTcping(n.id); } } }, tp ? tp.txt : self.t("测试", "Test"))
                   ]),
                   h("td", { style: { whiteSpace: "nowrap" } }, [
-                    h("button", { class: "hpgl-btn sm", style: { marginRight: "4px" }, on: { click: function () { var link = buildShareLink(n); if (!link) self.toast(self.t("该节点类型暂不支持二维码", "QR not supported")); else self.openQr(n.label, link); } } }, self.t("二维码", "QR")),
-                    h("button", { class: "hpgl-btn sm", style: { marginRight: "4px" }, on: { click: function () { self.openNodeModal(n); } } }, self.t("编辑", "Edit")),
-                    self.activeSubTab === "node" ? h("button", { class: "hpgl-btn danger sm", on: { click: function () { self.callRpc("delete_node", { id: n.id }).then(function () { self.loadAll(); }); } } }, self.t("删除", "Del")) : null
+                    h("button", { class: "hpgl-btn ghost sm", on: { click: function () { var link = buildShareLink(n); if (!link) self.toast(self.t("该节点类型暂不支持二维码", "QR not supported")); else self.openQr(n.label, link); } } }, self.t("二维码", "QR")),
+                    h("button", { class: "hpgl-btn ghost sm", on: { click: function () { self.openNodeModal(n); } } }, self.t("编辑", "Edit")),
+                    self.activeSubTab === "node" ? h("button", { class: "hpgl-btn ghost danger sm", on: { click: function () { self.callRpc("delete_node", { id: n.id }).then(function () { self.loadAll(); }); } } }, self.t("删除", "Del")) : null
                   ])
                 ]);
               }) : [h("tr", [h("td", { attrs: { colspan: 7 }, class: "hpgl-empty" }, this.t("暂无节点", "No nodes"))])])
@@ -1307,7 +1345,7 @@
               on: { click: function () { self.ruleModal = { id: "", label: "", enabled: "1", engine: "xray", outbound: "proxy-out", dns_server: "auto", dns_fallback: "0", expGeoText: "", domainsText: "", geositeText: "", geoipText: "", cidrText: "", portText: "", network: "", protoText: "" }; } }
             }, "+ " + this.t("新增分流规则", "Add Rule"))
           ]),
-          h("div", { class: "hpgl-table-wrap" }, [
+          h("div", { class: "hpgl-table-wrap full" }, [
             h("table", { class: "hpgl-table" }, [
               h("thead", [h("tr", [
                 h("th", this.t("名称", "Label")),
@@ -1320,16 +1358,18 @@
               h("tbody", (st.rules || []).map(function (r) {
                 var isPreset = /^rule_(nft|xray)_/.test(r.id);
                 var sum = [].concat(r.geosite.map(function (x) { return "geosite:" + x; }), r.domains, r.geoip.map(function (x) { return "geoip:" + x; }), r.ip_cidr, r.port.map(function (x) { return "port:" + x; }), r.protocol.map(function (x) { return "proto:" + x; })).slice(0, 4).join(", ");
-                var outTxt = r.action === "reject" || r.outbound === "block-out" ? self.t("拦截", "Reject") : (r.outbound === "direct-out" ? self.t("直连", "Direct") : (r.outbound === "proxy-out" ? self.t("主代理", "Main Proxy") : (r.outbound === "auto" ? self.t("自动", "Auto") : (self.nodeMap[r.outbound] || r.outbound))));
+                var isRej = r.action === "reject" || r.outbound === "block-out";
+                var outTxt = isRej ? self.t("拦截", "Reject") : (r.outbound === "direct-out" ? self.t("直连", "Direct") : (r.outbound === "proxy-out" ? self.t("主代理", "Main Proxy") : (r.outbound === "auto" ? self.t("自动", "Auto") : (self.nodeMap[r.outbound] || r.outbound))));
+                var outCls = isRej ? "err" : (r.outbound === "direct-out" ? "ok" : (r.outbound === "proxy-out" ? "info" : "muted"));
                 return h("tr", [
-                  h("td", self.ruleLbl(r.label)),
+                  h("td", { style: { fontWeight: 500 } }, self.ruleLbl(r.label)),
                   h("td", [sw(r.enabled === "1", function (v) { self.callRpc("toggle_rule", { id: r.id, enabled: v ? "1" : "0" }).then(function () { self.loadAll(); }); }, isGlobal)]),
-                  h("td", r.engine === "nft" ? self.t("NFT (内核)", "NFT") : "Xray"),
-                  h("td", { style: { maxWidth: "240px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, sum || "-"),
-                  h("td", outTxt),
+                  h("td", [h("span", { class: "hpgl-proto" }, r.engine === "nft" ? "NFT" : "XRAY")]),
+                  h("td", [h("div", { class: "hpgl-addr", attrs: { title: sum || "-" } }, sum || "-")]),
+                  h("td", [h("span", { class: "hpgl-badge " + outCls }, outTxt)]),
                   h("td", { style: { whiteSpace: "nowrap" } }, [
                     h("button", {
-                      class: "hpgl-btn sm", style: { marginRight: "4px" }, attrs: { disabled: isGlobal },
+                      class: "hpgl-btn ghost sm", attrs: { disabled: isGlobal },
                       on: {
                         click: function () {
                           self.ruleModal = {
@@ -1344,7 +1384,7 @@
                         }
                       }
                     }, self.t("编辑", "Edit")),
-                    !isPreset ? h("button", { class: "hpgl-btn danger sm", attrs: { disabled: isGlobal }, on: { click: function () { self.callRpc("delete_rule", { id: r.id }).then(function () { self.loadAll(); }); } } }, self.t("删除", "Del")) : null
+                    !isPreset ? h("button", { class: "hpgl-btn ghost danger sm", attrs: { disabled: isGlobal }, on: { click: function () { self.callRpc("delete_rule", { id: r.id }).then(function () { self.loadAll(); }); } } }, self.t("删除", "Del")) : null
                   ])
                 ]);
               }))
@@ -1401,7 +1441,7 @@
               on: { click: function () { self.lanModal = { id: "", label: "", enabled: "1", target: "", mode: "bypass", outbound: "", outbound_global: "0" }; } }
             }, "+ " + this.t("添加设备规则", "Add Device"))
           ]),
-          h("div", { class: "hpgl-table-wrap" }, [
+          h("div", { class: "hpgl-table-wrap full" }, [
             h("table", { class: "hpgl-table" }, [
               h("thead", [h("tr", [
                 h("th", this.t("设备名称", "Device")),
@@ -1413,14 +1453,14 @@
               ])]),
               h("tbody", (st.lan_hosts && st.lan_hosts.length) ? st.lan_hosts.map(function (lh) {
                 return h("tr", [
-                  h("td", lh.label || "-"),
+                  h("td", { style: { fontWeight: 500 } }, lh.label || "-"),
                   h("td", [sw(lh.enabled === "1", function (v) { self.callRpc("toggle_lan_host", { id: lh.id, enabled: v ? "1" : "0" }).then(function () { self.loadAll(); }); })]),
-                  h("td", lh.target),
+                  h("td", { style: { fontFamily: "Consolas, Monaco, monospace", fontSize: "12px" } }, lh.target),
                   h("td", lh.mode + (lh.outbound ? (" -> " + (self.nodeMap[lh.outbound] || lh.outbound)) : "")),
-                  h("td", [h("button", { class: "hpgl-btn sm", on: { click: function () { self.doBindDhcp(lh); } } }, self.t("绑定 DHCP", "Bind DHCP"))]),
+                  h("td", [h("button", { class: "hpgl-btn ghost sm", on: { click: function () { self.doBindDhcp(lh); } } }, self.t("绑定 DHCP", "Bind DHCP"))]),
                   h("td", { style: { whiteSpace: "nowrap" } }, [
-                    h("button", { class: "hpgl-btn sm", style: { marginRight: "4px" }, on: { click: function () { self.lanModal = Object.assign({}, lh); } } }, self.t("编辑", "Edit")),
-                    h("button", { class: "hpgl-btn danger sm", on: { click: function () { self.callRpc("delete_lan_host", { id: lh.id }).then(function () { self.loadAll(); }); } } }, self.t("删除", "Del"))
+                    h("button", { class: "hpgl-btn ghost sm", on: { click: function () { self.lanModal = Object.assign({}, lh); } } }, self.t("编辑", "Edit")),
+                    h("button", { class: "hpgl-btn ghost danger sm", on: { click: function () { self.callRpc("delete_lan_host", { id: lh.id }).then(function () { self.loadAll(); }); } } }, self.t("删除", "Del"))
                   ])
                 ]);
               }) : [h("tr", [h("td", { attrs: { colspan: 6 }, class: "hpgl-empty" }, this.t("暂无局域网设备规则，点击右上角「+ 添加设备规则」创建", "No LAN device rules yet"))])])
