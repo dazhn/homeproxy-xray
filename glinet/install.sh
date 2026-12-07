@@ -16,7 +16,7 @@ JS_GZ_DST="${JS_DST}.gz"
 
 if [ "${1:-install}" = "uninstall" ]; then
 	rm -f "$MENU_DST" "$VAL_DST" "$RPC_DST" "$JS_DST" "$JS_GZ_DST"
-	/etc/init.d/nginx reload 2>/dev/null || true
+	/etc/init.d/nginx restart 2>/dev/null || /etc/init.d/nginx reload 2>/dev/null || true
 	echo "HomeProxy GL.iNet UI uninstalled."
 	exit 0
 fi
@@ -38,5 +38,5 @@ gzip -9c "$JS_DST" > "$JS_GZ_DST"
 
 chmod 644 "$MENU_DST" "$VAL_DST" "$RPC_DST" "$JS_DST" "$JS_GZ_DST"
 
-/etc/init.d/nginx reload 2>/dev/null || true
+/etc/init.d/nginx restart 2>/dev/null || /etc/init.d/nginx reload 2>/dev/null || true
 echo "HomeProxy GL.iNet UI installed. Refresh the GL.iNet Admin Panel to open Applications -> HomeProxy."

@@ -2,7 +2,7 @@
 -- Full-featured GL.iNet SDK4 RPC bridge for HomeProxy-Xray (Lua 5.1 / ngx_lua -> ubus luci.homeproxy + UCI)
 
 local uci = require "uci"
-local ubus = require "oui.ubus"
+local ubus_lib = require "ubus"
 local cjson = require "cjson"
 
 local M = {}
@@ -36,7 +36,13 @@ local function to_list(v)
 end
 
 local function ubus_hp(method, params, timeout_ms)
-    local ok, res = pcall(ubus.call, "luci.homeproxy", method, params or {}, timeout_ms or 30000)
+    local ok, res = pcall(function()
+        local conn = ubus_lib.connect(nil, timeout_ms or 30000)
+        if not conn then return nil, "ubus connect failed" end
+        local r, err = conn:call("luci.homeproxy", method, params or {})
+        pcall(function() conn:close() end)
+        return r, err
+    end)
     if not ok or type(res) ~= "table" then
         return { ok = false, error = tostring(res or "ubus call failed") }
     end
@@ -255,6 +261,9 @@ function M.get_all()
 
     local proxy_nodes = to_list(cfg.proxy_nodes)
     local main_node = proxy_nodes[1] or cfg.main_node or (c:get("homeproxy", "preset_main", "node") or "")
+    if #proxy_nodes == 0 and main_node ~= "" then
+        proxy_nodes = { main_node }
+    end
 
     local ecs_val = ""
     if dns.client_subnet_mode == "off" then

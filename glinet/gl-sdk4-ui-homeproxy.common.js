@@ -9,61 +9,70 @@
     var st = document.createElement("style");
     st.id = "gl-hp-style";
     st.textContent = [
-      ".hpgl-wrap { padding: 4px 0 32px; font-size: 13.5px; line-height: 1.5; }",
-      ".hpgl-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; border-bottom: 1px solid rgba(140,140,140,0.22); padding-bottom: 8px; }",
-      ".hpgl-tab { padding: 7px 14px; border-radius: 6px; cursor: pointer; font-weight: 500; font-size: 13px; user-select: none; opacity: 0.78; transition: all .15s; }",
-      ".hpgl-tab:hover { opacity: 1; background: rgba(128,128,128,0.12); }",
-      ".hpgl-tab.active { opacity: 1; background: #2b6cb0; color: #fff; font-weight: 600; }",
-      ".hpgl-subtabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 10px; border-bottom: 1px solid rgba(140,140,140,0.18); padding-bottom: 6px; }",
-      ".hpgl-subtab { padding: 5px 12px; border-radius: 5px; cursor: pointer; font-size: 12.5px; opacity: 0.78; user-select: none; transition: all .12s; }",
-      ".hpgl-subtab:hover { opacity: 1; background: rgba(128,128,128,0.1); }",
-      ".hpgl-subtab.active { opacity: 1; background: rgba(43,108,176,0.18); color: #3182ce; font-weight: 600; }",
-      ".hpgl-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }",
+      ".hpgl-wrap { padding: 4px 0 32px; font-size: 13.5px; line-height: 1.5; color: var(--text-regular, #141427); }",
+      ".hpgl-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; border-bottom: 1px solid var(--border, rgba(140,140,140,0.22)); padding-bottom: 10px; }",
+      ".hpgl-tab { padding: 7px 15px; border-radius: 6px; cursor: pointer; font-weight: 500; font-size: 13.5px; user-select: none; color: var(--text-weak, #555); transition: all .15s; }",
+      ".hpgl-tab:hover { color: var(--text-regular, #141427); background: var(--background-title, rgba(128,128,128,0.12)); }",
+      ".hpgl-tab.active { background: var(--primary, #5272f7); color: #fff; font-weight: 600; }",
+      ".hpgl-subtabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 10px; border-bottom: 1px solid var(--border, rgba(140,140,140,0.18)); padding-bottom: 8px; }",
+      ".hpgl-subtab { padding: 5px 12px; border-radius: 5px; cursor: pointer; font-size: 12.5px; color: var(--text-weak, #555); user-select: none; transition: all .12s; }",
+      ".hpgl-subtab:hover { color: var(--text-regular, #141427); background: var(--background-title, rgba(128,128,128,0.1)); }",
+      ".hpgl-subtab.active { background: var(--primary-background, rgba(82,114,247,0.16)); color: var(--primary, #5272f7); font-weight: 600; }",
+      ".hpgl-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; }",
       "@media (max-width: 900px) { .hpgl-grid2 { grid-template-columns: 1fr; } }",
-      ".hpgl-card { border: 1px solid rgba(140,140,140,0.24); border-radius: 8px; padding: 12px 14px; background: rgba(128,128,128,0.04); display: flex; flex-direction: column; gap: 8px; }",
-      ".hpgl-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 600; font-size: 13px; }",
+      ".hpgl-card { border: 1px solid var(--border, rgba(140,140,140,0.24)); border-radius: 8px; padding: 14px 16px; background: var(--background-title, rgba(128,128,128,0.04)); display: flex; flex-direction: column; gap: 9px; }",
+      ".hpgl-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 600; font-size: 13.5px; color: var(--text-title, inherit); }",
       ".hpgl-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; }",
-      ".hpgl-form-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }",
+      ".hpgl-form-row { display: flex; align-items: center; gap: 10px; margin-bottom: 9px; }",
       ".hpgl-form-row.top { align-items: flex-start; }",
-      ".hpgl-form-lbl { flex: 0 0 124px; font-weight: 600; font-size: 12.5px; white-space: nowrap; }",
+      ".hpgl-form-lbl { flex: 0 0 128px; font-weight: 600; font-size: 12.5px; white-space: nowrap; color: var(--text-regular, inherit); }",
       ".hpgl-form-ctl { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }",
-      ".hpgl-hint { font-size: 11.5px; opacity: 0.7; width: 100%; margin-top: 2px; }",
-      ".hpgl-alert { padding: 9px 12px; border-radius: 6px; font-size: 12.5px; margin-bottom: 12px; border: 1px solid rgba(191,135,0,0.45); background: rgba(191,135,0,0.12); color: #b7791f; }",
-      ".hpgl-badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; }",
-      ".hpgl-badge.ok { background: rgba(46,160,67,0.16); color: #2da44e; }",
-      ".hpgl-badge.err { background: rgba(207,34,46,0.16); color: #cf222e; }",
-      ".hpgl-badge.warn { background: rgba(191,135,0,0.16); color: #bf8700; }",
-      ".hpgl-badge.muted { background: rgba(128,128,128,0.16); }",
-      ".hpgl-chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 5px; border: 1px solid rgba(140,140,140,0.24); font-size: 12px; }",
-      ".hpgl-tag { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 4px; background: rgba(43,108,176,0.14); font-size: 12px; }",
+      ".hpgl-hint { font-size: 11.5px; color: var(--text-weak, #666); width: 100%; margin-top: 2px; }",
+      ".hpgl-alert { padding: 10px 14px; border-radius: 6px; font-size: 12.5px; margin-bottom: 12px; border: 1px solid var(--warning, #d69e2e); background: var(--warning-background, rgba(191,135,0,0.12)); color: var(--text-regular, #b7791f); }",
+      ".hpgl-badge { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 10px; font-size: 12px; font-weight: 600; line-height: 1.4; }",
+      ".hpgl-badge.ok { background: rgba(0,200,181,0.16); color: var(--success, #00a091); }",
+      ".hpgl-badge.err { background: rgba(229,62,62,0.16); color: var(--error, #cf222e); }",
+      ".hpgl-badge.warn { background: rgba(214,158,46,0.18); color: var(--warning, #bf8700); }",
+      ".hpgl-badge.muted { background: var(--background-badge, rgba(128,128,128,0.16)); color: var(--text-regular, inherit); }",
+      ".hpgl-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 6px; border: 1px solid var(--border, rgba(140,140,140,0.24)); background: var(--background-card, transparent); font-size: 12px; }",
+      ".hpgl-tag { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 5px; background: var(--primary-background, rgba(82,114,247,0.14)); color: var(--primary, #5272f7); font-size: 12px; font-weight: 500; max-width: 100%; }",
       ".hpgl-tag-x { cursor: pointer; font-weight: 700; opacity: 0.7; padding: 0 2px; }",
-      ".hpgl-tag-x:hover { opacity: 1; color: #cf222e; }",
-      ".hpgl-btn { padding: 5px 11px; border-radius: 5px; border: 1px solid rgba(140,140,140,0.35); background: transparent; color: inherit; cursor: pointer; font-size: 12.5px; font-weight: 500; white-space: nowrap; }",
-      ".hpgl-btn:hover:not(:disabled) { background: rgba(128,128,128,0.12); }",
+      ".hpgl-tag-x:hover { opacity: 1; color: var(--error, #cf222e); }",
+      ".hpgl-switch { position: relative; display: inline-flex; align-items: center; width: 38px; height: 21px; border-radius: 11px; background: var(--background-badge, #c0c4cc); cursor: pointer; transition: background .2s; flex-shrink: 0; border: none; padding: 0; vertical-align: middle; }",
+      ".hpgl-switch::after { content: ''; position: absolute; left: 2px; top: 2px; width: 17px; height: 17px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.25); transition: transform .2s; }",
+      ".hpgl-switch.on { background: var(--primary, #5272f7); }",
+      ".hpgl-switch.on::after { transform: translateX(17px); }",
+      ".hpgl-switch:disabled { opacity: 0.5; cursor: not-allowed; }",
+      ".hpgl-btn { padding: 5px 12px; border-radius: 5px; border: 1px solid var(--border, rgba(140,140,140,0.35)); background: var(--background-card, transparent); color: var(--text-regular, inherit); cursor: pointer; font-size: 12.5px; font-weight: 500; white-space: nowrap; transition: all .15s; }",
+      ".hpgl-btn:hover:not(:disabled) { border-color: var(--primary, #5272f7); color: var(--primary, #5272f7); }",
       ".hpgl-btn:disabled { opacity: 0.5; cursor: not-allowed; }",
-      ".hpgl-btn.primary { background: #2b6cb0; color: #fff; border-color: #2b6cb0; }",
-      ".hpgl-btn.primary:hover:not(:disabled) { background: #2c5282; }",
-      ".hpgl-btn.success { background: #27ae60; color: #fff; border-color: #27ae60; }",
-      ".hpgl-btn.danger { color: #e53e3e; border-color: rgba(229,62,62,0.45); }",
-      ".hpgl-btn.sm { padding: 2px 8px; font-size: 12px; }",
-      ".hpgl-input, .hpgl-select, .hpgl-textarea { width: 100%; box-sizing: border-box; padding: 5px 9px; border-radius: 5px; border: 1px solid rgba(140,140,140,0.35); background: transparent; color: inherit; font-size: 12.5px; outline: none; }",
-      ".hpgl-input:focus, .hpgl-select:focus, .hpgl-textarea:focus { border-color: #3182ce; }",
-      ".hpgl-select option { background: var(--card-bg, #fff); color: var(--text-color, #222); }",
-      ".hpgl-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px; border: 1px solid rgba(140,140,140,0.22); border-radius: 6px; background: rgba(128,128,128,0.03); margin-bottom: 8px; }",
+      ".hpgl-btn.primary { background: var(--primary, #5272f7); color: #fff; border-color: var(--primary, #5272f7); }",
+      ".hpgl-btn.primary:hover:not(:disabled) { background: var(--primary-hover, #425bc6); color: #fff; }",
+      ".hpgl-btn.success { background: var(--success, #00c8b5); color: #fff; border-color: var(--success, #00c8b5); }",
+      ".hpgl-btn.success:hover:not(:disabled) { background: var(--success-hover, #00a091); color: #fff; }",
+      ".hpgl-btn.danger { color: var(--error, #e53e3e); border-color: rgba(229,62,62,0.45); }",
+      ".hpgl-btn.danger:hover:not(:disabled) { background: rgba(229,62,62,0.1); color: var(--error, #e53e3e); border-color: var(--error, #e53e3e); }",
+      ".hpgl-btn.sm { padding: 3px 9px; font-size: 12px; }",
+      ".hpgl-input, .hpgl-select, .hpgl-textarea { width: 100%; box-sizing: border-box; padding: 5px 10px; border-radius: 5px; border: 1px solid var(--border, rgba(140,140,140,0.35)); background: var(--background-card, transparent); color: var(--text-regular, inherit); font-size: 12.5px; outline: none; transition: border-color .15s; }",
+      ".hpgl-input, .hpgl-select { height: 32px; }",
+      ".hpgl-input:focus, .hpgl-select:focus, .hpgl-textarea:focus { border-color: var(--primary, #5272f7); }",
+      ".hpgl-select option { background: var(--background-card, #fff); color: var(--text-regular, #141427); }",
+      ".hpgl-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border: 1px solid var(--border, rgba(140,140,140,0.22)); border-radius: 6px; background: var(--background-title, rgba(128,128,128,0.03)); margin-bottom: 10px; }",
       ".hpgl-table-wrap { width: 100%; overflow-x: auto; }",
       ".hpgl-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }",
-      ".hpgl-table th, .hpgl-table td { padding: 7px 8px; text-align: left; border-bottom: 1px solid rgba(140,140,140,0.16); }",
-      ".hpgl-table th { font-weight: 600; opacity: 0.85; background: rgba(128,128,128,0.06); white-space: nowrap; }",
-      ".hpgl-table tr.active-row { background: rgba(46,160,67,0.08); }",
-      ".hpgl-pre { max-height: 380px; overflow: auto; margin: 0; padding: 10px; border-radius: 6px; background: rgba(0,0,0,0.84); color: #e2e8f0; font-family: Consolas, Monaco, monospace; font-size: 12px; white-space: pre-wrap; word-break: break-all; }",
+      ".hpgl-table th, .hpgl-table td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--border, rgba(140,140,140,0.16)); color: var(--text-regular, inherit); }",
+      ".hpgl-table th { font-weight: 600; color: var(--text-weak, #555); background: var(--background-title, rgba(128,128,128,0.06)); white-space: nowrap; }",
+      ".hpgl-table tr.active-row { background: rgba(0,200,181,0.09); }",
+      ".hpgl-empty { text-align: center; padding: 26px 12px; color: var(--text-weak, #888); font-size: 13px; }",
+      ".hpgl-pre { max-height: 400px; overflow: auto; margin: 0; padding: 12px; border-radius: 6px; background: #14171f; color: #e2e8f0; font-family: Consolas, Monaco, monospace; font-size: 12px; white-space: pre-wrap; word-break: break-all; }",
       ".hpgl-modal-mask { position: fixed; inset: 0; background: rgba(0,0,0,0.55); z-index: 9999; display: flex; align-items: center; justify-content: center; padding: 16px; }",
-      ".hpgl-modal { background: var(--card-bg, #fff); color: var(--text-color, #222); width: 640px; max-width: 100%; max-height: 88vh; border-radius: 10px; display: flex; flex-direction: column; box-shadow: 0 12px 32px rgba(0,0,0,0.3); overflow: hidden; border: 1px solid rgba(140,140,140,0.25); }",
-      ".hpgl-modal-head { padding: 12px 16px; font-weight: 600; font-size: 15px; border-bottom: 1px solid rgba(140,140,140,0.2); display: flex; justify-content: space-between; align-items: center; }",
+      ".hpgl-modal { background: var(--background-card, #fff); color: var(--text-regular, #141427); width: 660px; max-width: 100%; max-height: 88vh; border-radius: 10px; display: flex; flex-direction: column; box-shadow: 0 12px 32px rgba(0,0,0,0.35); overflow: hidden; border: 1px solid var(--border, rgba(140,140,140,0.25)); }",
+      ".hpgl-modal-head { padding: 12px 16px; font-weight: 600; font-size: 15px; color: var(--text-title, inherit); border-bottom: 1px solid var(--border, rgba(140,140,140,0.2)); display: flex; justify-content: space-between; align-items: center; }",
       ".hpgl-modal-body { padding: 14px 16px; overflow-y: auto; flex: 1; }",
-      ".hpgl-modal-foot { padding: 10px 16px; border-top: 1px solid rgba(140,140,140,0.2); display: flex; justify-content: flex-end; gap: 8px; }",
+      ".hpgl-modal-foot { padding: 10px 16px; border-top: 1px solid var(--border, rgba(140,140,140,0.2)); display: flex; justify-content: flex-end; gap: 8px; }",
       ".hpgl-qr-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }",
-      ".hpgl-qr-card { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px; border: 1px solid rgba(140,140,140,0.24); border-radius: 8px; }",
-      ".hpgl-toast { position: fixed; bottom: 22px; right: 22px; z-index: 10000; padding: 9px 16px; border-radius: 8px; background: #2b6cb0; color: #fff; font-weight: 500; box-shadow: 0 6px 18px rgba(0,0,0,0.25); }"
+      ".hpgl-qr-card { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px; border: 1px solid var(--border, rgba(140,140,140,0.24)); border-radius: 8px; }",
+      ".hpgl-toast { position: fixed; bottom: 24px; right: 24px; z-index: 10000; padding: 10px 18px; border-radius: 8px; background: var(--primary, #5272f7); color: #fff; font-weight: 500; box-shadow: 0 6px 18px rgba(0,0,0,0.25); }"
     ].join("\n");
     document.head.appendChild(st);
   }
@@ -182,7 +191,7 @@
     e = String(e || "").replace(/\r\n/g, "\n");
     var utf = "", i, c;
     for (i = 0; i < e.length; i++) { c = e.charCodeAt(i); utf += c < 128 ? String.fromCharCode(c) : c < 2048 ? String.fromCharCode(c >> 6 | 192) + String.fromCharCode(c & 63 | 128) : String.fromCharCode(c >> 12 | 224) + String.fromCharCode(c >> 6 & 63 | 128) + String.fromCharCode(c & 63 | 128); }
-    var len = utf.length, words = Array(16 * (((len + 8) - (len + 8) % 64) / 64 + 1) - 1);
+    var len = utf.length, words = Array(16 * (((len + 8) - (len + 8) % 64) / 64 + 1));
     for (i = 0; i < len; i++) words[(i - i % 4) / 4] |= utf.charCodeAt(i) << (i % 4 * 8);
     words[(i - i % 4) / 4] |= 128 << (i % 4 * 8); words[words.length - 2] = len << 3; words[words.length - 1] = len >>> 29;
     var a = 1732584193, b = 4023233417, cc = 2562383102, d = 271733878;
@@ -460,6 +469,7 @@
       var self = this;
       this.loadAll().then(function () {
         if (self.subTabs.length) self.activeSubTab = "sub_" + self.subTabs[0].hash;
+        if (self.state && self.state.runtime && self.state.runtime.running) self.refreshExitIp();
       });
       this.pollTimer = setInterval(function () {
         if (self.activeTab === "home") self.pollStatus();
@@ -843,6 +853,14 @@
       var st = this.state || {}, rt = st.runtime || {}, md = st.mode || {}, cfg = st.config || {}, ft = st.features || {};
       var isForcedGlobal = !!md.forced_global, effMode = md.effective_mode || "proxy", isGlobal = effMode === "global";
 
+      var sw = function (checked, onToggle, disabled) {
+        return h("button", {
+          class: "hpgl-switch" + (checked ? " on" : ""),
+          attrs: { type: "button", disabled: !!disabled, role: "switch", "aria-checked": String(!!checked) },
+          on: { click: function () { if (!disabled) onToggle(!checked); } }
+        });
+      };
+
       /* Card 1: Proxy Status */
       var activeLbl = this.nodeMap[cfg.main_node] || this.t("无", "None");
       if (cfg.proxy_nodes && cfg.proxy_nodes.length > 1 && cfg.balancer_strategy && cfg.balancer_strategy !== "disabled")
@@ -879,7 +897,7 @@
         h("div", { class: "hpgl-card-head" }, [
           h("label", { style: { display: "inline-flex", alignItems: "center", gap: "8px", cursor: "pointer" } }, [
             h("span", this.t("透明代理", "Transparent Proxy")),
-            h("input", { attrs: { type: "checkbox" }, domProps: { checked: cfg.enabled === "1" }, on: { change: function (ev) { self.doService(ev.target.checked ? "start" : "stop"); } } })
+            sw(cfg.enabled === "1", function (v) { self.doService(v ? "start" : "stop"); }, this.busyAction)
           ]),
           h("span", { class: "hpgl-badge " + (isForcedGlobal ? "err" : (isGlobal ? "warn" : "ok")) },
             isForcedGlobal ? this.t("强制全局（无 GeoData）", "Forced Global (No GeoData)") : (isGlobal ? this.t("全局模式", "Global Mode") : this.t("代理模式", "Proxy Mode")))
@@ -913,7 +931,7 @@
         h("div", { class: "hpgl-form-row", style: { marginBottom: "2px" } }, [
           h("span", { class: "hpgl-form-lbl", style: { flex: "0 0 88px" } }, this.t("IPv6 支持", "IPv6 Support")),
           h("div", { class: "hpgl-form-ctl" }, [
-            h("input", { attrs: { type: "checkbox" }, domProps: { checked: this.basicForm.ipv6_support === "1" }, on: { change: function (e) { self.basicForm.ipv6_support = e.target.checked ? "1" : "0"; } } })
+            sw(this.basicForm.ipv6_support === "1", function (v) { self.basicForm.ipv6_support = v ? "1" : "0"; })
           ])
         ]),
         h("div", { class: "hpgl-form-row top", style: { marginBottom: "2px" } }, [
@@ -1010,7 +1028,7 @@
           h("div", { class: "hpgl-form-row" }, [
             h("span", { class: "hpgl-form-lbl" }, this.t("自动更新", "Auto Update")),
             h("div", { class: "hpgl-form-ctl" }, [
-              h("input", { attrs: { type: "checkbox" }, domProps: { checked: this.subForm.auto_update === "1" }, on: { change: function (e) { self.subForm.auto_update = e.target.checked ? "1" : "0"; } } }),
+              sw(this.subForm.auto_update === "1", function (v) { self.subForm.auto_update = v ? "1" : "0"; }),
               this.subForm.auto_update === "1" ? h("select", { class: "hpgl-select", style: { width: "100px" }, domProps: { value: this.subForm.auto_update_time }, on: { change: function (e) { self.subForm.auto_update_time = e.target.value; } } }, hours) : null,
               h("span", { style: { fontSize: "12px", opacity: 0.72 } }, this.t("同时自动更新节点订阅与 GeoData", "Auto update subscriptions & GeoData"))
             ])
@@ -1018,7 +1036,7 @@
           h("div", { class: "hpgl-form-row" }, [
             h("span", { class: "hpgl-form-lbl" }, this.t("通过代理更新", "Update via Proxy")),
             h("div", { class: "hpgl-form-ctl" }, [
-              h("input", { attrs: { type: "checkbox" }, domProps: { checked: this.subForm.update_via_proxy === "1" }, on: { change: function (e) { self.subForm.update_via_proxy = e.target.checked ? "1" : "0"; } } })
+              sw(this.subForm.update_via_proxy === "1", function (v) { self.subForm.update_via_proxy = v ? "1" : "0"; })
             ])
           ]),
           h("div", { class: "hpgl-form-row top" }, [
@@ -1079,7 +1097,7 @@
                 h("th", "TCPing"),
                 h("th", this.t("操作", "Actions"))
               ])]),
-              h("tbody", this.visibleNodes.map(function (n) {
+              h("tbody", this.visibleNodes.length ? this.visibleNodes.map(function (n) {
                 var isCur = cfg.main_node === n.id, tp = self.tcpingMap[n.id];
                 return h("tr", { class: isCur ? "active-row" : "" }, [
                   h("td", n.label),
@@ -1100,7 +1118,7 @@
                     self.activeSubTab === "node" ? h("button", { class: "hpgl-btn danger sm", on: { click: function () { self.callRpc("delete_node", { id: n.id }).then(function () { self.loadAll(); }); } } }, self.t("删除", "Del")) : null
                   ])
                 ]);
-              }))
+              }) : [h("tr", [h("td", { attrs: { colspan: 7 }, class: "hpgl-empty" }, this.t("暂无节点", "No nodes"))])])
             ])
           ])
         ]);
@@ -1116,13 +1134,13 @@
         ? h("div", [
           h("div", { class: "hpgl-form-row" }, [
             h("span", { class: "hpgl-form-lbl" }, this.t("DNS 劫持", "DNS Redirect")),
-            h("div", { class: "hpgl-form-ctl" }, [h("input", { attrs: { type: "checkbox" }, domProps: { checked: this.dnsForm.dns_redirect === "1" }, on: { change: function (e) { self.dnsForm.dns_redirect = e.target.checked ? "1" : "0"; } } })])
+            h("div", { class: "hpgl-form-ctl" }, [sw(this.dnsForm.dns_redirect === "1", function (v) { self.dnsForm.dns_redirect = v ? "1" : "0"; })])
           ]),
           h("div", { class: "hpgl-form-row" }, [
             h("span", { class: "hpgl-form-lbl" }, this.t("直连 DNS (ECS)", "Direct DNS (ECS)")),
             h("div", { class: "hpgl-form-ctl" }, [
               h("input", { class: "hpgl-input", style: { flex: 1 }, attrs: { placeholder: this.t("留空自动使用运营商 WAN DNS", "Empty = Auto ISP WAN DNS") }, domProps: { value: this.dnsForm.direct_dns }, on: { input: function (e) { self.dnsForm.direct_dns = e.target.value; } } }),
-              h("select", { class: "hpgl-select", style: { width: "160px" }, domProps: { value: "" }, on: { change: function (e) { if (e.target.value !== "__") self.dnsForm.direct_dns = e.target.value; e.target.value = "__"; } } }, [
+              h("select", { class: "hpgl-select", style: { width: "160px" }, domProps: { value: "__" }, on: { change: function (e) { if (e.target.value !== "__") self.dnsForm.direct_dns = e.target.value; e.target.value = "__"; } } }, [
                 h("option", { attrs: { value: "__" } }, this.t("快速预设...", "Presets...")),
                 h("option", { attrs: { value: "" } }, this.t("自动 WAN DNS", "Auto WAN DNS")),
                 h("option", { attrs: { value: "223.5.5.5" } }, "Aliyun 223.5.5.5"),
@@ -1161,7 +1179,7 @@
         ])
         : (this.activeDnsTab === "fakedns"
           ? h("div", [
-            h("div", { class: "hpgl-form-row" }, [h("span", { class: "hpgl-form-lbl" }, "FakeDNS"), h("div", { class: "hpgl-form-ctl" }, [h("input", { attrs: { type: "checkbox" }, domProps: { checked: this.dnsForm.fakedns_enabled === "1" }, on: { change: function (e) { self.dnsForm.fakedns_enabled = e.target.checked ? "1" : "0"; } } })])]),
+            h("div", { class: "hpgl-form-row" }, [h("span", { class: "hpgl-form-lbl" }, "FakeDNS"), h("div", { class: "hpgl-form-ctl" }, [sw(this.dnsForm.fakedns_enabled === "1", function (v) { self.dnsForm.fakedns_enabled = v ? "1" : "0"; })])]),
             h("div", { class: "hpgl-form-row" }, [h("span", { class: "hpgl-form-lbl" }, "IPv4 / IPv6 Pool"), h("div", { class: "hpgl-form-ctl" }, [
               h("input", { class: "hpgl-input", style: { flex: 1 }, domProps: { value: this.dnsForm.fakedns_pool_v4 }, on: { input: function (e) { self.dnsForm.fakedns_pool_v4 = e.target.value; } } }),
               h("input", { class: "hpgl-input", style: { flex: 1 }, domProps: { value: this.dnsForm.fakedns_pool_v6 }, on: { input: function (e) { self.dnsForm.fakedns_pool_v6 = e.target.value; } } })
@@ -1247,7 +1265,7 @@
                 var outTxt = r.action === "reject" || r.outbound === "block-out" ? self.t("拦截", "Reject") : (r.outbound === "direct-out" ? self.t("直连", "Direct") : (r.outbound === "proxy-out" ? self.t("主代理", "Main Proxy") : (r.outbound === "auto" ? self.t("自动", "Auto") : (self.nodeMap[r.outbound] || r.outbound))));
                 return h("tr", [
                   h("td", self.ruleLbl(r.label)),
-                  h("td", [h("input", { attrs: { type: "checkbox", disabled: isGlobal }, domProps: { checked: r.enabled === "1" }, on: { change: function (e) { self.callRpc("toggle_rule", { id: r.id, enabled: e.target.checked ? "1" : "0" }).then(function () { self.loadAll(); }); } } })]),
+                  h("td", [sw(r.enabled === "1", function (v) { self.callRpc("toggle_rule", { id: r.id, enabled: v ? "1" : "0" }).then(function () { self.loadAll(); }); }, isGlobal)]),
                   h("td", r.engine === "nft" ? self.t("NFT (内核)", "NFT") : "Xray"),
                   h("td", { style: { maxWidth: "240px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, sum || "-"),
                   h("td", outTxt),
@@ -1335,10 +1353,10 @@
                 h("th", this.t("静态租约", "DHCP")),
                 h("th", this.t("操作", "Actions"))
               ])]),
-              h("tbody", (st.lan_hosts || []).map(function (lh) {
+              h("tbody", (st.lan_hosts && st.lan_hosts.length) ? st.lan_hosts.map(function (lh) {
                 return h("tr", [
                   h("td", lh.label || "-"),
-                  h("td", [h("input", { attrs: { type: "checkbox" }, domProps: { checked: lh.enabled === "1" }, on: { change: function (e) { self.callRpc("toggle_lan_host", { id: lh.id, enabled: e.target.checked ? "1" : "0" }).then(function () { self.loadAll(); }); } } })]),
+                  h("td", [sw(lh.enabled === "1", function (v) { self.callRpc("toggle_lan_host", { id: lh.id, enabled: v ? "1" : "0" }).then(function () { self.loadAll(); }); })]),
                   h("td", lh.target),
                   h("td", lh.mode + (lh.outbound ? (" -> " + (self.nodeMap[lh.outbound] || lh.outbound)) : "")),
                   h("td", [h("button", { class: "hpgl-btn sm", on: { click: function () { self.doBindDhcp(lh); } } }, self.t("绑定 DHCP", "Bind DHCP"))]),
@@ -1347,7 +1365,7 @@
                     h("button", { class: "hpgl-btn danger sm", on: { click: function () { self.callRpc("delete_lan_host", { id: lh.id }).then(function () { self.loadAll(); }); } } }, self.t("删除", "Del"))
                   ])
                 ]);
-              }))
+              }) : [h("tr", [h("td", { attrs: { colspan: 6 }, class: "hpgl-empty" }, this.t("暂无局域网设备规则，点击右上角「+ 添加设备规则」创建", "No LAN device rules yet"))])])
             ])
           ])
         ])
@@ -1475,27 +1493,56 @@
                 ])
               ])
             ]) : null,
+            nm.type === "vmess" ? h("div", { class: "hpgl-form-row" }, [
+              h("span", { class: "hpgl-form-lbl" }, this.t("VMess 加密", "VMess Security")),
+              h("div", { class: "hpgl-form-ctl" }, [
+                h("select", { class: "hpgl-select", domProps: { value: nm.vmess_encrypt }, on: { change: function (e) { nm.vmess_encrypt = e.target.value; } } }, ["auto", "aes-128-gcm", "chacha20-poly1305", "none", "zero"].map(function (m) { return h("option", { attrs: { value: m } }, m); }))
+              ])
+            ]) : null,
             (nm.type === "trojan" || nm.type === "shadowsocks" || nm.type === "hysteria2" || nm.type === "http" || nm.type === "socks") ? h("div", { class: "hpgl-form-row" }, [
               h("span", { class: "hpgl-form-lbl" }, this.t("密码 / 认证", "Password")),
               h("div", { class: "hpgl-form-ctl" }, [
+                (nm.type === "http" || nm.type === "socks") ? h("input", { class: "hpgl-input", style: { flex: 1 }, attrs: { placeholder: this.t("用户名 (可选)", "Username (optional)") }, domProps: { value: nm.username }, on: { input: function (e) { nm.username = e.target.value; } } }) : null,
                 nm.type === "shadowsocks" ? h("select", { class: "hpgl-select", style: { width: "180px" }, domProps: { value: nm.shadowsocks_encrypt_method }, on: { change: function (e) { nm.shadowsocks_encrypt_method = e.target.value; } } }, [
                   "aes-128-gcm", "aes-256-gcm", "chacha20-ietf-poly1305", "2022-blake3-aes-128-gcm", "2022-blake3-aes-256-gcm", "2022-blake3-chacha20-poly1305"
                 ].map(function (m) { return h("option", { attrs: { value: m } }, m); })) : null,
-                h("input", { class: "hpgl-input", style: { flex: 1 }, attrs: { type: "password" }, domProps: { value: nm.password }, on: { input: function (e) { nm.password = e.target.value; } } })
+                h("input", { class: "hpgl-input", style: { flex: 1 }, attrs: { type: "password", placeholder: this.t("密码", "Password") }, domProps: { value: nm.password }, on: { input: function (e) { nm.password = e.target.value; } } })
               ])
+            ]) : null,
+            nm.type === "hysteria2" ? h("div", { class: "hpgl-form-row" }, [
+              h("span", { class: "hpgl-form-lbl" }, this.t("混淆 / 跳跃端口", "Obfs / Hopping")),
+              h("div", { class: "hpgl-form-ctl" }, [
+                h("input", { class: "hpgl-input", style: { width: "90px" }, attrs: { placeholder: "salamander" }, domProps: { value: nm.hysteria_obfs_type }, on: { input: function (e) { nm.hysteria_obfs_type = e.target.value; } } }),
+                h("input", { class: "hpgl-input", style: { flex: 1 }, attrs: { placeholder: this.t("混淆密码", "Obfs Password") }, domProps: { value: nm.hysteria_obfs_password }, on: { input: function (e) { nm.hysteria_obfs_password = e.target.value; } } }),
+                h("input", { class: "hpgl-input", style: { flex: 1 }, attrs: { placeholder: "20000-30000" }, domProps: { value: nm.hysteria_hopping_text }, on: { input: function (e) { nm.hysteria_hopping_text = e.target.value; } } })
+              ])
+            ]) : null,
+            nm.type === "wireguard" ? h("div", [
+              h("div", { class: "hpgl-form-row" }, [h("span", { class: "hpgl-form-lbl" }, "Local / MTU"), h("div", { class: "hpgl-form-ctl" }, [
+                h("input", { class: "hpgl-input", style: { flex: 2 }, attrs: { placeholder: "10.0.0.2/32,fd00::2/128" }, domProps: { value: nm.wireguard_local_text }, on: { input: function (e) { nm.wireguard_local_text = e.target.value; } } }),
+                h("input", { class: "hpgl-input", style: { width: "80px" }, attrs: { placeholder: "1420" }, domProps: { value: nm.wireguard_mtu }, on: { input: function (e) { nm.wireguard_mtu = e.target.value; } } })
+              ])]),
+              h("div", { class: "hpgl-form-row" }, [h("span", { class: "hpgl-form-lbl" }, "Private / Peer Key"), h("div", { class: "hpgl-form-ctl" }, [
+                h("input", { class: "hpgl-input", style: { flex: 1 }, attrs: { placeholder: "Private Key" }, domProps: { value: nm.wireguard_private_key }, on: { input: function (e) { nm.wireguard_private_key = e.target.value; } } }),
+                h("input", { class: "hpgl-input", style: { flex: 1 }, attrs: { placeholder: "Peer Public Key" }, domProps: { value: nm.wireguard_peer_public_key }, on: { input: function (e) { nm.wireguard_peer_public_key = e.target.value; } } })
+              ])])
             ]) : null,
             (nm.type === "vless" || nm.type === "vmess" || nm.type === "trojan") ? h("div", { class: "hpgl-form-row" }, [
               h("span", { class: "hpgl-form-lbl" }, this.t("传输层", "Transport")),
               h("div", { class: "hpgl-form-ctl" }, [
-                h("select", { class: "hpgl-select", style: { width: "130px" }, domProps: { value: nm.transport }, on: { change: function (e) { nm.transport = e.target.value; } } }, [
+                h("select", { class: "hpgl-select", style: { width: "120px" }, domProps: { value: nm.transport }, on: { change: function (e) { nm.transport = e.target.value; } } }, [
                   h("option", { attrs: { value: "" } }, "TCP"),
                   h("option", { attrs: { value: "ws" } }, "WebSocket"),
                   h("option", { attrs: { value: "grpc" } }, "gRPC"),
                   h("option", { attrs: { value: "httpupgrade" } }, "HTTPUpgrade"),
                   h("option", { attrs: { value: "xhttp" } }, "XHTTP")
                 ]),
+                nm.transport === "ws" ? h("input", { class: "hpgl-input", style: { flex: 1 }, attrs: { placeholder: "WS Host" }, domProps: { value: nm.ws_host }, on: { input: function (e) { nm.ws_host = e.target.value; } } }) : null,
                 nm.transport === "ws" ? h("input", { class: "hpgl-input", style: { flex: 1 }, attrs: { placeholder: "WS Path (/ws)" }, domProps: { value: nm.ws_path }, on: { input: function (e) { nm.ws_path = e.target.value; } } }) : null,
                 nm.transport === "grpc" ? h("input", { class: "hpgl-input", style: { flex: 1 }, attrs: { placeholder: "serviceName" }, domProps: { value: nm.grpc_servicename }, on: { input: function (e) { nm.grpc_servicename = e.target.value; } } }) : null,
+                nm.transport === "httpupgrade" ? h("input", { class: "hpgl-input", style: { flex: 1 }, attrs: { placeholder: "Host" }, domProps: { value: nm.httpupgrade_host }, on: { input: function (e) { nm.httpupgrade_host = e.target.value; } } }) : null,
+                nm.transport === "httpupgrade" ? h("input", { class: "hpgl-input", style: { flex: 1 }, attrs: { placeholder: "Path" }, domProps: { value: nm.http_path }, on: { input: function (e) { nm.http_path = e.target.value; } } }) : null,
+                nm.transport === "xhttp" ? h("input", { class: "hpgl-input", style: { flex: 1 }, attrs: { placeholder: "XHTTP Host" }, domProps: { value: nm.xhttp_host }, on: { input: function (e) { nm.xhttp_host = e.target.value; } } }) : null,
                 nm.transport === "xhttp" ? h("input", { class: "hpgl-input", style: { flex: 1 }, attrs: { placeholder: "XHTTP Path" }, domProps: { value: nm.xhttp_path }, on: { input: function (e) { nm.xhttp_path = e.target.value; } } }) : null
               ])
             ]) : null,
@@ -1568,15 +1615,32 @@
               h("input", { class: "hpgl-input", style: { flex: 1 }, attrs: { placeholder: "GeoIP: cn,private" }, domProps: { value: this.ruleModal.geoipText }, on: { input: function (e) { self.ruleModal.geoipText = e.target.value; } } }),
               h("input", { class: "hpgl-input", style: { flex: 1 }, attrs: { placeholder: "CIDR: 1.1.1.1" }, domProps: { value: this.ruleModal.cidrText }, on: { input: function (e) { self.ruleModal.cidrText = e.target.value; } } })
             ])]),
+            this.ruleModal.engine === "xray" ? h("div", { class: "hpgl-form-row" }, [
+              h("span", { class: "hpgl-form-lbl" }, this.t("DNS 服务器", "DNS Server")),
+              h("div", { class: "hpgl-form-ctl" }, [
+                h("select", { class: "hpgl-select", style: { width: "160px" }, domProps: { value: this.ruleModal.dns_server }, on: { change: function (e) { self.ruleModal.dns_server = e.target.value; } } }, [
+                  h("option", { attrs: { value: "auto" } }, this.t("自动（跟随出站）", "Auto")),
+                  h("option", { attrs: { value: "direct" } }, this.t("直连 DNS", "Direct DNS")),
+                  h("option", { attrs: { value: "proxy" } }, this.t("代理 DNS", "Proxy DNS")),
+                  h("option", { attrs: { value: "fallback" } }, this.t("兜底 DNS", "Fallback DNS"))
+                ]),
+                h("input", { class: "hpgl-input", style: { flex: 1 }, attrs: { placeholder: this.t("期望 GeoIP (可选, 如 cn)", "Expected GeoIP (optional)") }, domProps: { value: this.ruleModal.expGeoText }, on: { input: function (e) { self.ruleModal.expGeoText = e.target.value; } } }),
+                h("label", { style: { display: "inline-flex", alignItems: "center", gap: "4px" } }, [
+                  h("input", { attrs: { type: "checkbox" }, domProps: { checked: this.ruleModal.dns_fallback === "1" }, on: { change: function (e) { self.ruleModal.dns_fallback = e.target.checked ? "1" : "0"; } } }),
+                  h("span", this.t("允许回退", "Fallback"))
+                ])
+              ])
+            ]) : null,
             h("div", { class: "hpgl-form-row", style: { marginBottom: 0 } }, [
-              h("span", { class: "hpgl-form-lbl" }, this.t("端口 / 协议", "Port / Net")),
+              h("span", { class: "hpgl-form-lbl" }, this.t("端口 / 网络 / 协议", "Port / Net / Proto")),
               h("div", { class: "hpgl-form-ctl" }, [
                 h("input", { class: "hpgl-input", style: { flex: 1 }, attrs: { placeholder: "443,853" }, domProps: { value: this.ruleModal.portText }, on: { input: function (e) { self.ruleModal.portText = e.target.value; } } }),
                 h("select", { class: "hpgl-select", style: { width: "100px" }, domProps: { value: this.ruleModal.network }, on: { change: function (e) { self.ruleModal.network = e.target.value; } } }, [
                   h("option", { attrs: { value: "" } }, "TCP+UDP"),
                   h("option", { attrs: { value: "tcp" } }, "TCP"),
                   h("option", { attrs: { value: "udp" } }, "UDP")
-                ])
+                ]),
+                this.ruleModal.engine === "xray" ? h("input", { class: "hpgl-input", style: { flex: 1 }, attrs: { placeholder: "http,tls,quic" }, domProps: { value: this.ruleModal.protoText }, on: { input: function (e) { self.ruleModal.protoText = e.target.value; } } }) : null
               ])
             ])
           ]),
@@ -1603,7 +1667,7 @@
             h("div", { class: "hpgl-form-row" }, [
               h("span", { class: "hpgl-form-lbl" }, this.t("策略", "Policy")),
               h("div", { class: "hpgl-form-ctl" }, [
-                h("select", { class: "hpgl-select", domProps: { value: this.lanModal.mode }, on: { change: function (e) { self.lanModal.mode = e.target.value; } } }, [
+                h("select", { class: "hpgl-select", domProps: { value: this.lanModal.mode }, on: { change: function (e) { self.lanModal.mode = e.target.value; if (e.target.value === "outbound" && !self.lanModal.outbound && st.nodes && st.nodes.length) self.lanModal.outbound = st.nodes[0].id; } } }, [
                   h("option", { attrs: { value: "bypass" } }, this.t("直连（绕过代理）", "Direct (Bypass)")),
                   h("option", { attrs: { value: "global" } }, this.t("全局代理", "Global Proxy")),
                   h("option", { attrs: { value: "proxy" } }, this.t("默认分流", "Default Routing")),
@@ -1616,7 +1680,7 @@
               h("span", { class: "hpgl-form-lbl" }, this.t("专属节点", "Node")),
               h("div", { class: "hpgl-form-ctl" }, [
                 h("select", { class: "hpgl-select", style: { flex: 1 }, domProps: { value: this.lanModal.outbound }, on: { change: function (e) { self.lanModal.outbound = e.target.value; } } },
-                  (st.nodes || []).map(function (n) { return h("option", { attrs: { value: n.id } }, self.nodeMap[n.id]); })),
+                  [h("option", { attrs: { value: "" } }, this.t("请选择节点...", "Select node..."))].concat((st.nodes || []).map(function (n) { return h("option", { attrs: { value: n.id } }, self.nodeMap[n.id]); }))),
                 h("label", { style: { display: "inline-flex", alignItems: "center", gap: "4px" } }, [
                   h("input", { attrs: { type: "checkbox" }, domProps: { checked: this.lanModal.outbound_global === "1" }, on: { change: function (e) { self.lanModal.outbound_global = e.target.checked ? "1" : "0"; } } }),
                   h("span", this.t("全局", "Global"))
