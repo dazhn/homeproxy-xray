@@ -502,7 +502,7 @@
         subForm: { auto_update: "0", auto_update_time: "2", update_via_proxy: "0", urlsText: "", filter_nodes: "disabled", keywordsText: "", user_agent: "", packet_encoding: "xudp" },
         dnsForm: {
           dns_redirect: "1", direct_dns: "", proxy_dns: "https://1.1.1.1/dns-query", fallback_dns: "",
-          fakedns_enabled: "0", fakedns_pool_v4: "198.18.0.0/15", fakedns_pool_v6: "fc00::/18", fakedns_pool_size: "65535", fakednsDomainsText: "",
+          fakedns_enabled: "0", fakedns_pool_v4: "198.18.0.0/15", fakedns_pool_v6: "fc00::/18", fakedns_pool_size: "65535", fakednsGeoText: "", fakednsDomainsText: "",
           domain_strategy: "auto", client_subnet: "", proxy_dns_ipv4_only: "0", default_strategy: "",
           static_hosts_enabled: "0", staticHostsText: "", sniff_enabled: "1", sniff_route_only: "1", gomemlimit: "", auto_flush_ct: "0"
         },
@@ -623,6 +623,9 @@
             packet_encoding: (res.subscription && res.subscription.packet_encoding) || "xudp"
           };
           var d = res.dns || {}, c = res.config || {};
+          var fkAll = d.fakedns_domains || [];
+          var fkGeo = fkAll.filter(function (x) { return String(x).indexOf("geosite:") === 0; }).map(function (x) { return String(x).slice(8); });
+          var fkDom = fkAll.filter(function (x) { return String(x).indexOf("geosite:") !== 0; });
           self.dnsForm = {
             dns_redirect: d.dns_redirect || "1",
             direct_dns: d.direct_dns || "",
@@ -632,7 +635,8 @@
             fakedns_pool_v4: d.fakedns_pool_v4 || "198.18.0.0/15",
             fakedns_pool_v6: d.fakedns_pool_v6 || "fc00::/18",
             fakedns_pool_size: d.fakedns_pool_size || "65535",
-            fakednsDomainsText: (d.fakedns_domains || []).join("\n"),
+            fakednsGeoText: fkGeo.join(","),
+            fakednsDomainsText: fkDom.join("\n"),
             domain_strategy: d.domain_strategy || "auto",
             client_subnet: d.client_subnet || "",
             proxy_dns_ipv4_only: d.proxy_dns_ipv4_only || "0",
@@ -858,7 +862,11 @@
       },
       doSaveDnsAdv: function () {
         var self = this, f = Object.assign({}, this.dnsForm);
-        f.fakedns_domains = (f.fakednsDomainsText || "").split(/\r?\n/).map(function (s) { return s.trim(); }).filter(Boolean);
+        var fkGeo = (f.fakednsGeoText || "").split(/[\r\n,]+/).map(function (s) { return s.trim(); }).filter(Boolean).map(function (s) { return s.indexOf("geosite:") === 0 ? s : ("geosite:" + s); });
+        var fkDom = (f.fakednsDomainsText || "").split(/[\r\n,]+/).map(function (s) { return s.trim(); }).filter(Boolean);
+        var fkMerged = [];
+        fkGeo.concat(fkDom).forEach(function (x) { if (fkMerged.indexOf(x) < 0) fkMerged.push(x); });
+        f.fakedns_domains = fkMerged;
         f.static_hosts = (f.staticHostsText || "").split(/\r?\n/).map(function (s) { return s.trim(); }).filter(Boolean);
         this.callRpc("save_dns_adv", f).then(function () {
           self.toast(self.t("路由与 DNS 设置已保存并重载", "Routing & DNS saved and reloading"));
@@ -965,6 +973,61 @@
           attrs: { type: "button", disabled: !!disabled, role: "switch", "aria-checked": String(!!checked) },
           on: { click: function () { if (!disabled) onToggle(!checked); } }
         });
+      };
+
+      var parseTags = function (str) {
+        return String(str || "").split(/[\r\n,]+/).map(function (s) { return s.trim(); }).filter(Boolean);
+      };
+      var toggleTagVal = function (str, tag) {
+        var arr = parseTags(str), i = arr.indexOf(tag);
+        if (i >= 0) arr.splice(i, 1); else arr.push(tag);
+        return arr.join(",");
+      };
+      var addTagVal = function (str, tag) {
+        if (!tag) return str;
+        var arr = parseTags(str);
+        if (arr.indexOf(tag) < 0) arr.push(tag);
+        return arr.join(",");
+      };
+      var renderGeoPickerObj = function (targetObj, fieldKey, placeholder, groups, quickList) {
+        var curStr = targetObj[fieldKey] || "", selected = parseTags(curStr);
+        var optgroups = [h("option", { attrs: { value: "" } }, "+ " + self.t("从列表选择添加...", "Pick from list..."))].concat(
+          groups.map(function (g) {
+            return h("optgroup", { attrs: { label: self.t(g[0], g[1]) } }, g[2].map(function (it) {
+              return h("option", { attrs: { value: it[0] } }, it[1]);
+            }));
+          })
+        );
+        return h("div", { class: "hpgl-form-ctl", style: { flexDirection: "column", alignItems: "stretch", gap: "6px" } }, [
+          selected.length ? h("div", { class: "hpgl-row", style: { gap: "4px" } }, selected.map(function (tag) {
+            return h("span", { class: "hpgl-tag" }, [
+              h("span", tag),
+              h("span", { class: "hpgl-tag-x", on: { click: function () { targetObj[fieldKey] = toggleTagVal(targetObj[fieldKey], tag); } } }, "×")
+            ]);
+          })) : null,
+          h("div", { class: "hpgl-row", style: { flexWrap: "nowrap" } }, [
+            h("select", {
+              class: "hpgl-select",
+              style: { width: "175px", flexShrink: 0 },
+              domProps: { value: "" },
+              on: { change: function (e) { if (e.target.value) targetObj[fieldKey] = addTagVal(targetObj[fieldKey], e.target.value); e.target.value = ""; } }
+            }, optgroups),
+            h("input", {
+              class: "hpgl-input",
+              style: { flex: 1 },
+              attrs: { placeholder: placeholder },
+              domProps: { value: curStr },
+              on: { input: function (e) { targetObj[fieldKey] = e.target.value; } }
+            })
+          ]),
+          h("div", { class: "hpgl-pick-pills" }, quickList.map(function (tag) {
+            var on = selected.indexOf(tag) >= 0;
+            return h("span", {
+              class: "hpgl-pick-pill" + (on ? " on" : ""),
+              on: { click: function () { targetObj[fieldKey] = toggleTagVal(targetObj[fieldKey], tag); } }
+            }, (on ? "✓ " : "+ ") + tag);
+          }))
+        ]);
       };
 
       /* Card 1: Proxy Status */
@@ -1302,38 +1365,69 @@
         ])
         : (this.activeDnsTab === "fakedns"
           ? h("div", [
-            h("div", { class: "hpgl-form-row" }, [h("span", { class: "hpgl-form-lbl" }, "FakeDNS"), h("div", { class: "hpgl-form-ctl" }, [sw(this.dnsForm.fakedns_enabled === "1", function (v) { self.dnsForm.fakedns_enabled = v ? "1" : "0"; })])]),
-            h("div", { class: "hpgl-form-row" }, [h("span", { class: "hpgl-form-lbl" }, "IPv4 / IPv6 Pool"), h("div", { class: "hpgl-form-ctl" }, [
-              h("input", { class: "hpgl-input", style: { flex: 1 }, domProps: { value: this.dnsForm.fakedns_pool_v4 }, on: { input: function (e) { self.dnsForm.fakedns_pool_v4 = e.target.value; } } }),
-              h("input", { class: "hpgl-input", style: { flex: 1 }, domProps: { value: this.dnsForm.fakedns_pool_v6 }, on: { input: function (e) { self.dnsForm.fakedns_pool_v6 = e.target.value; } } })
-            ])]),
-            h("div", { class: "hpgl-form-row top", style: { marginBottom: 0 } }, [h("span", { class: "hpgl-form-lbl" }, this.t("FakeDNS 域名", "FakeDNS Domains")), h("div", { class: "hpgl-form-ctl" }, [
-              h("textarea", { class: "hpgl-textarea", attrs: { rows: 3 }, domProps: { value: this.dnsForm.fakednsDomainsText }, on: { input: function (e) { self.dnsForm.fakednsDomainsText = e.target.value; } } })
-            ])])
+            h("div", { class: "hpgl-form-row" }, [
+              h("span", { class: "hpgl-form-lbl" }, this.t("启用 FakeDNS", "Enable FakeDNS")),
+              h("div", { class: "hpgl-form-ctl" }, [
+                sw(this.dnsForm.fakedns_enabled === "1", function (v) { self.dnsForm.fakedns_enabled = v ? "1" : "0"; }),
+                h("span", { style: { fontSize: "12px", color: "var(--text-weak, #64748b)" } }, this.t("对匹配的境外域名立即返回虚拟 IP 降低 DNS 延迟，自动联动防火墙与嗅探。", "Instantly return virtual IPs for matched proxy domains to reduce DNS latency."))
+              ])
+            ]),
+            this.dnsForm.fakedns_enabled === "1" ? h("div", { class: "hpgl-grid-3c", style: { marginBottom: "12px" } }, [
+              h("div", { class: "hpgl-field", style: { marginBottom: 0 } }, [
+                h("span", { class: "hpgl-field-lbl" }, "IPv4 Pool"),
+                h("input", { class: "hpgl-input", attrs: { placeholder: "198.18.0.0/15" }, domProps: { value: this.dnsForm.fakedns_pool_v4 }, on: { input: function (e) { self.dnsForm.fakedns_pool_v4 = e.target.value; } } })
+              ]),
+              h("div", { class: "hpgl-field", style: { marginBottom: 0 } }, [
+                h("span", { class: "hpgl-field-lbl" }, "IPv6 Pool"),
+                h("input", { class: "hpgl-input", attrs: { placeholder: "fc00::/18" }, domProps: { value: this.dnsForm.fakedns_pool_v6 }, on: { input: function (e) { self.dnsForm.fakedns_pool_v6 = e.target.value; } } })
+              ]),
+              h("div", { class: "hpgl-field", style: { marginBottom: 0 } }, [
+                h("span", { class: "hpgl-field-lbl" }, this.t("映射池大小 (Pool Size)", "Pool Size")),
+                h("input", { class: "hpgl-input", attrs: { placeholder: "65535" }, domProps: { value: this.dnsForm.fakedns_pool_size }, on: { input: function (e) { self.dnsForm.fakedns_pool_size = e.target.value; } } })
+              ])
+            ]) : null,
+            this.dnsForm.fakedns_enabled === "1" ? h("div", { class: "hpgl-grid-geo", style: { marginBottom: 0 } }, [
+              h("div", { class: "hpgl-field", style: { marginBottom: 0 } }, [
+                h("span", { class: "hpgl-field-lbl" }, "FakeDNS GeoSite"),
+                renderGeoPickerObj(this.dnsForm, "fakednsGeoText", this.t("例如 geolocation-!cn, gfw", "e.g. geolocation-!cn"), GEOSITE_GROUPS, ["geolocation-!cn", "gfw", "google", "youtube", "openai", "github", "telegram", "netflix"])
+              ]),
+              h("div", { class: "hpgl-field", style: { marginBottom: 0 } }, [
+                h("span", { class: "hpgl-field-lbl" }, this.t("FakeDNS 自定义域名（留空则仅用左侧 GeoSite）", "FakeDNS Custom Domains")),
+                h("textarea", { class: "hpgl-textarea", style: { flex: 1, minHeight: "88px", fontFamily: "Consolas, Monaco, monospace", fontSize: "12.5px" }, attrs: { rows: 3, placeholder: "example.com\nfull:a.example.com" }, domProps: { value: this.dnsForm.fakednsDomainsText }, on: { input: function (e) { self.dnsForm.fakednsDomainsText = e.target.value; } } })
+              ])
+            ]) : null
           ])
           : h("div", [
             h("div", { class: "hpgl-form-row" }, [
               h("span", { class: "hpgl-form-lbl" }, this.t("域名解析策略", "Domain Strategy")),
               h("div", { class: "hpgl-form-ctl" }, [
-                h("select", { class: "hpgl-select", style: { maxWidth: "220px" }, domProps: { value: this.dnsForm.domain_strategy }, on: { change: function (e) { self.dnsForm.domain_strategy = e.target.value; } } }, [
+                h("select", { class: "hpgl-select", style: { maxWidth: "200px" }, domProps: { value: this.dnsForm.domain_strategy }, on: { change: function (e) { self.dnsForm.domain_strategy = e.target.value; } } }, [
                   h("option", { attrs: { value: "auto" } }, "Auto"),
                   h("option", { attrs: { value: "IPIfNonMatch" } }, "IPIfNonMatch"),
                   h("option", { attrs: { value: "AsIs" } }, "AsIs"),
                   h("option", { attrs: { value: "IPOnDemand" } }, "IPOnDemand")
                 ]),
-                h("input", { class: "hpgl-input", style: { maxWidth: "160px" }, attrs: { placeholder: "GOMEMLIMIT (e.g. 64MiB)" }, domProps: { value: this.dnsForm.gomemlimit }, on: { input: function (e) { self.dnsForm.gomemlimit = e.target.value; } } })
+                h("input", { class: "hpgl-input", style: { maxWidth: "160px" }, attrs: { placeholder: "GOMEMLIMIT (如 48MiB)" }, domProps: { value: this.dnsForm.gomemlimit }, on: { input: function (e) { self.dnsForm.gomemlimit = e.target.value; } } }),
+                h("input", { class: "hpgl-input", style: { maxWidth: "160px" }, attrs: { placeholder: "ECS: auto / off / CIDR" }, domProps: { value: this.dnsForm.client_subnet }, on: { input: function (e) { self.dnsForm.client_subnet = e.target.value; } } })
               ])
             ]),
             h("div", { class: "hpgl-form-row" }, [
-              h("span", { class: "hpgl-form-lbl" }, "ECS / IPv4"),
-              h("div", { class: "hpgl-form-ctl" }, [
-                h("input", { class: "hpgl-input", style: { maxWidth: "180px" }, attrs: { placeholder: "auto / off / CIDR" }, domProps: { value: this.dnsForm.client_subnet }, on: { input: function (e) { self.dnsForm.client_subnet = e.target.value; } } }),
-                h("label", { style: { display: "inline-flex", alignItems: "center", gap: "5px" } }, [
-                  h("input", { attrs: { type: "checkbox" }, domProps: { checked: this.dnsForm.proxy_dns_ipv4_only === "1" }, on: { change: function (e) { self.dnsForm.proxy_dns_ipv4_only = e.target.checked ? "1" : "0"; } } }),
+              h("span", { class: "hpgl-form-lbl" }, this.t("高级开关", "Advanced Options")),
+              h("div", { class: "hpgl-form-ctl", style: { gap: "16px" } }, [
+                h("label", { style: { display: "inline-flex", alignItems: "center", gap: "6px", cursor: "pointer" } }, [
+                  sw(this.dnsForm.sniff_enabled === "1", function (v) { self.dnsForm.sniff_enabled = v ? "1" : "0"; }),
+                  h("span", this.t("流量嗅探", "Sniffing"))
+                ]),
+                h("label", { style: { display: "inline-flex", alignItems: "center", gap: "6px", cursor: "pointer" } }, [
+                  sw(this.dnsForm.sniff_route_only === "1", function (v) { self.dnsForm.sniff_route_only = v ? "1" : "0"; }),
+                  h("span", this.t("仅用于分流", "Route Only"))
+                ]),
+                h("label", { style: { display: "inline-flex", alignItems: "center", gap: "6px", cursor: "pointer" } }, [
+                  sw(this.dnsForm.proxy_dns_ipv4_only === "1", function (v) { self.dnsForm.proxy_dns_ipv4_only = v ? "1" : "0"; }),
                   h("span", this.t("代理 DNS 仅 IPv4", "Proxy DNS IPv4 Only"))
                 ]),
-                h("label", { style: { display: "inline-flex", alignItems: "center", gap: "5px" } }, [
-                  h("input", { attrs: { type: "checkbox" }, domProps: { checked: this.dnsForm.auto_flush_ct === "1" }, on: { change: function (e) { self.dnsForm.auto_flush_ct = e.target.checked ? "1" : "0"; } } }),
+                h("label", { style: { display: "inline-flex", alignItems: "center", gap: "6px", cursor: "pointer" } }, [
+                  sw(this.dnsForm.auto_flush_ct === "1", function (v) { self.dnsForm.auto_flush_ct = v ? "1" : "0"; }),
                   h("span", this.t("重载自动清空 CT", "Auto Flush CT"))
                 ])
               ])
@@ -1341,8 +1435,8 @@
             h("div", { class: "hpgl-form-row top", style: { marginBottom: 0 } }, [
               h("span", { class: "hpgl-form-lbl" }, this.t("静态 Hosts", "Static Hosts")),
               h("div", { class: "hpgl-form-ctl", style: { flexDirection: "column", alignItems: "stretch" } }, [
-                h("label", { style: { display: "inline-flex", alignItems: "center", gap: "6px" } }, [
-                  h("input", { attrs: { type: "checkbox" }, domProps: { checked: this.dnsForm.static_hosts_enabled === "1" }, on: { change: function (e) { self.dnsForm.static_hosts_enabled = e.target.checked ? "1" : "0"; } } }),
+                h("label", { style: { display: "inline-flex", alignItems: "center", gap: "6px", cursor: "pointer" } }, [
+                  sw(this.dnsForm.static_hosts_enabled === "1", function (v) { self.dnsForm.static_hosts_enabled = v ? "1" : "0"; }),
                   h("span", this.t("启用静态 Hosts", "Enable Static Hosts"))
                 ]),
                 this.dnsForm.static_hosts_enabled === "1" ? h("textarea", { class: "hpgl-textarea", attrs: { rows: 3, placeholder: "nas.home 192.168.8.10" }, domProps: { value: this.dnsForm.staticHostsText }, on: { input: function (e) { self.dnsForm.staticHostsText = e.target.value; } } }) : null
@@ -1767,59 +1861,8 @@
         ])
       ]) : null;
 
-      var parseTags = function (str) {
-        return String(str || "").split(/[\r\n,]+/).map(function (s) { return s.trim(); }).filter(Boolean);
-      };
-      var toggleTagVal = function (str, tag) {
-        var arr = parseTags(str), i = arr.indexOf(tag);
-        if (i >= 0) arr.splice(i, 1); else arr.push(tag);
-        return arr.join(",");
-      };
-      var addTagVal = function (str, tag) {
-        if (!tag) return str;
-        var arr = parseTags(str);
-        if (arr.indexOf(tag) < 0) arr.push(tag);
-        return arr.join(",");
-      };
       var renderGeoPicker = function (fieldKey, placeholder, groups, quickList) {
-        var curStr = self.ruleModal[fieldKey] || "", selected = parseTags(curStr);
-        var optgroups = [h("option", { attrs: { value: "" } }, "+ " + self.t("从列表选择添加...", "Pick from list..."))].concat(
-          groups.map(function (g) {
-            return h("optgroup", { attrs: { label: self.t(g[0], g[1]) } }, g[2].map(function (it) {
-              return h("option", { attrs: { value: it[0] } }, it[1]);
-            }));
-          })
-        );
-        return h("div", { class: "hpgl-form-ctl", style: { flexDirection: "column", alignItems: "stretch", gap: "6px" } }, [
-          selected.length ? h("div", { class: "hpgl-row", style: { gap: "4px" } }, selected.map(function (tag) {
-            return h("span", { class: "hpgl-tag" }, [
-              h("span", tag),
-              h("span", { class: "hpgl-tag-x", on: { click: function () { self.ruleModal[fieldKey] = toggleTagVal(self.ruleModal[fieldKey], tag); } } }, "×")
-            ]);
-          })) : null,
-          h("div", { class: "hpgl-row", style: { flexWrap: "nowrap" } }, [
-            h("select", {
-              class: "hpgl-select",
-              style: { width: "185px", flexShrink: 0 },
-              domProps: { value: "" },
-              on: { change: function (e) { if (e.target.value) self.ruleModal[fieldKey] = addTagVal(self.ruleModal[fieldKey], e.target.value); e.target.value = ""; } }
-            }, optgroups),
-            h("input", {
-              class: "hpgl-input",
-              style: { flex: 1 },
-              attrs: { placeholder: placeholder },
-              domProps: { value: curStr },
-              on: { input: function (e) { self.ruleModal[fieldKey] = e.target.value; } }
-            })
-          ]),
-          h("div", { class: "hpgl-pick-pills" }, quickList.map(function (tag) {
-            var on = selected.indexOf(tag) >= 0;
-            return h("span", {
-              class: "hpgl-pick-pill" + (on ? " on" : ""),
-              on: { click: function () { self.ruleModal[fieldKey] = toggleTagVal(self.ruleModal[fieldKey], tag); } }
-            }, (on ? "✓ " : "+ ") + tag);
-          }))
-        ]);
+        return renderGeoPickerObj(self.ruleModal, fieldKey, placeholder, groups, quickList);
       };
 
       var ruleModalEl = this.ruleModal ? h("div", { class: "hpgl-modal-mask", on: { click: function (e) { if (e.target === e.currentTarget) self.ruleModal = null; } } }, [
