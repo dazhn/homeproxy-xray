@@ -50,29 +50,38 @@
       ".hpgl-tag { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 6px; background: var(--primary-background, rgba(82,114,247,0.12)); color: var(--primary, #5272f7); font-size: 12px; font-weight: 500; max-width: 100%; }",
       ".hpgl-tag-x { cursor: pointer; font-weight: 700; opacity: 0.7; padding: 0 2px; }",
       ".hpgl-tag-x:hover { opacity: 1; color: var(--error, #cf222e); }",
-      ".hpgl-pick-pills { display: flex; flex-wrap: wrap; gap: 5px; width: 100%; }",
-      ".hpgl-pick-pill { padding: 2px 8px; border-radius: 4px; border: 1px solid var(--border, rgba(140,140,140,0.3)); background: var(--background-title, transparent); color: var(--text-weak, #555); font-size: 11.5px; cursor: pointer; user-select: none; transition: all .12s; }",
-      ".hpgl-pick-pill:hover { border-color: var(--primary, #5272f7); color: var(--primary, #5272f7); }",
+      ".hpgl-pick-pills { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }",
+      ".hpgl-pick-pill { padding: 3px 9px; border-radius: 5px; border: 1px solid var(--border, #cbd5e1); background: var(--background-card, #fff); color: var(--text-regular, #1e293b); font-size: 12px; font-weight: 500; cursor: pointer; user-select: none; transition: all .12s; }",
+      ".hpgl-pick-pill:hover { border-color: var(--primary, #5272f7); color: var(--primary, #5272f7); background: var(--primary-background, #eef1fe); }",
       ".hpgl-pick-pill.on { background: var(--primary, #5272f7); border-color: var(--primary, #5272f7); color: #fff; font-weight: 600; }",
+      ".hpgl-sec { border: 1px solid var(--border, #e2e8f0); border-radius: 8px; padding: 12px 14px; background: var(--background-title, #f8fafc); margin-bottom: 12px; }",
+      ".hpgl-sec:last-child { margin-bottom: 0; }",
+      ".hpgl-sec-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; color: var(--primary, #5272f7); margin-bottom: 10px; display: flex; align-items: center; justify-content: space-between; }",
+      ".hpgl-grid-2c { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }",
+      ".hpgl-grid-3c { display: grid; grid-template-columns: 1.2fr 0.8fr 1fr; gap: 10px; }",
+      ".hpgl-field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px; }",
+      ".hpgl-field:last-child { margin-bottom: 0; }",
+      ".hpgl-field-lbl { font-size: 12.5px; font-weight: 600; color: var(--text-regular, #1e293b); }",
       ".hpgl-switch { position: relative; display: inline-flex; align-items: center; width: 38px; height: 21px; border-radius: 11px; background: var(--background-badge, #c0c4cc); cursor: pointer; transition: background .2s; flex-shrink: 0; border: none; padding: 0; vertical-align: middle; }",
       ".hpgl-switch::after { content: ''; position: absolute; left: 2px; top: 2px; width: 17px; height: 17px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.25); transition: transform .2s; }",
       ".hpgl-switch.on { background: var(--primary, #5272f7); }",
       ".hpgl-switch.on::after { transform: translateX(17px); }",
       ".hpgl-switch:disabled { opacity: 0.5; cursor: not-allowed; }",
-      ".hpgl-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 32px; padding: 0 13px; border-radius: 6px; border: 1px solid var(--border, #d2d2d6); background: var(--background-card, #fff); color: var(--text-regular, inherit); cursor: pointer; font-size: 12.5px; font-weight: 500; white-space: nowrap; transition: all .15s; }",
-      ".hpgl-btn:hover:not(:disabled) { border-color: var(--primary, #5272f7); color: var(--primary, #5272f7); }",
+      ".hpgl-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 32px; padding: 0 13px; border-radius: 6px; border: 1px solid var(--border, #cbd5e1); background: var(--background-title, #f1f5f9); color: var(--text-strong, var(--text-regular, #141427)); cursor: pointer; font-size: 12.5px; font-weight: 600; white-space: nowrap; transition: all .15s; }",
+      ".hpgl-btn:hover:not(:disabled) { border-color: var(--primary, #5272f7); background: var(--primary-background, #eef1fe); color: var(--primary, #5272f7); }",
       ".hpgl-btn:disabled { opacity: 0.48; cursor: not-allowed; }",
-      ".hpgl-btn.primary { background: var(--primary, #5272f7); color: #fff; border-color: var(--primary, #5272f7); }",
+      ".hpgl-btn.primary { background: var(--primary, #5272f7); color: #fff; border-color: var(--primary, #5272f7); box-shadow: 0 1px 2px rgba(82,114,247,0.25); }",
       ".hpgl-btn.primary:hover:not(:disabled) { background: var(--primary-hover, #425bc6); border-color: var(--primary-hover, #425bc6); color: #fff; }",
-      ".hpgl-btn.success { background: var(--success, #00c8b5); color: #fff; border-color: var(--success, #00c8b5); }",
-      ".hpgl-btn.success:hover:not(:disabled) { background: var(--success-hover, #00a091); color: #fff; }",
-      ".hpgl-btn.danger { color: var(--error, #e53e3e); border-color: rgba(229,62,62,0.38); }",
-      ".hpgl-btn.danger:hover:not(:disabled) { background: rgba(229,62,62,0.08); color: var(--error, #e53e3e); border-color: var(--error, #e53e3e); }",
-      ".hpgl-btn.ghost { border-color: transparent; background: transparent; color: var(--text-weak, #555); padding: 0 8px; }",
-      ".hpgl-btn.ghost:hover:not(:disabled) { background: var(--primary-background, rgba(82,114,247,0.1)); color: var(--primary, #5272f7); border-color: transparent; }",
-      ".hpgl-btn.ghost.danger { color: var(--error, #e53e3e); }",
-      ".hpgl-btn.ghost.danger:hover:not(:disabled) { background: rgba(229,62,62,0.1); color: var(--error, #e53e3e); }",
-      ".hpgl-btn.sm { height: 27px; padding: 0 10px; font-size: 12px; }",
+      ".hpgl-btn.success { background: var(--success, #00b8a9); color: #fff; border-color: var(--success, #00b8a9); }",
+      ".hpgl-btn.success:hover:not(:disabled) { background: var(--success-hover, #009688); color: #fff; }",
+      ".hpgl-btn.danger { background: rgba(239,68,68,0.09); color: var(--error, #dc2626); border-color: rgba(239,68,68,0.38); }",
+      ".hpgl-btn.danger:hover:not(:disabled) { background: var(--error, #dc2626); color: #fff; border-color: var(--error, #dc2626); }",
+      ".hpgl-btn.ghost { background: var(--background-title, #f1f5f9); border: 1px solid var(--border, #cbd5e1); color: var(--text-strong, var(--text-regular, #1e293b)); padding: 0 10px; margin-right: 5px; }",
+      ".hpgl-btn.ghost:last-child { margin-right: 0; }",
+      ".hpgl-btn.ghost:hover:not(:disabled) { background: var(--primary-background, #eef1fe); color: var(--primary, #5272f7); border-color: var(--primary, #5272f7); }",
+      ".hpgl-btn.ghost.danger { background: rgba(239,68,68,0.09); border-color: rgba(239,68,68,0.35); color: var(--error, #dc2626); }",
+      ".hpgl-btn.ghost.danger:hover:not(:disabled) { background: var(--error, #dc2626); color: #fff; border-color: var(--error, #dc2626); }",
+      ".hpgl-btn.sm { height: 28px; padding: 0 10px; font-size: 12px; }",
       ".hpgl-input, .hpgl-select, .hpgl-textarea { width: 100%; box-sizing: border-box; padding: 5px 10px; border-radius: 6px; border: 1px solid var(--border, #d2d2d6); background: var(--background-card, #fff); color: var(--text-regular, inherit); font-size: 13px; outline: none; transition: border-color .15s, box-shadow .15s; }",
       ".hpgl-input, .hpgl-select { height: 32px; }",
       ".hpgl-input:focus, .hpgl-select:focus, .hpgl-textarea:focus { border-color: var(--primary, #5272f7); box-shadow: 0 0 0 2px rgba(82,114,247,0.12); }",
@@ -1737,86 +1746,129 @@
         ]);
       };
 
-      var ruleModalEl = this.ruleModal ? h("div", { class: "hpgl-modal-mask" }, [
-        h("div", { class: "hpgl-modal", style: { width: "740px" } }, [
-          h("div", { class: "hpgl-modal-head" }, [h("span", this.ruleModal.id ? this.t("编辑分流规则", "Edit Rule") : this.t("新增分流规则", "Add Rule"))]),
+      var ruleModalEl = this.ruleModal ? h("div", { class: "hpgl-modal-mask", on: { click: function (e) { if (e.target === e.currentTarget) self.ruleModal = null; } } }, [
+        h("div", { class: "hpgl-modal", style: { width: "760px" } }, [
+          h("div", { class: "hpgl-modal-head" }, [
+            h("div", { class: "hpgl-row", style: { gap: "10px" } }, [
+              h("span", this.ruleModal.id ? this.t("编辑分流规则", "Edit Routing Rule") : this.t("新增分流规则", "Add Routing Rule")),
+              h("span", { class: "hpgl-proto" }, this.ruleModal.engine === "nft" ? "NFT" : "XRAY")
+            ]),
+            h("button", { class: "hpgl-btn sm", on: { click: function () { self.ruleModal = null; } } }, "×")
+          ]),
           h("div", { class: "hpgl-modal-body" }, [
-            h("div", { class: "hpgl-form-row" }, [
-              h("span", { class: "hpgl-form-lbl" }, this.t("名称 / 引擎", "Label / Engine")),
-              h("div", { class: "hpgl-form-ctl" }, [
-                h("input", { class: "hpgl-input", style: { flex: 2 }, domProps: { value: this.ruleModal.label }, on: { input: function (e) { self.ruleModal.label = e.target.value; } } }),
-                h("select", { class: "hpgl-select", style: { width: "120px" }, domProps: { value: this.ruleModal.engine }, on: { change: function (e) { self.ruleModal.engine = e.target.value; } } }, [
-                  h("option", { attrs: { value: "xray" } }, "Xray"),
-                  h("option", { attrs: { value: "nft" } }, "NFT (Kernel)")
+            /* Section 1: Basic */
+            h("div", { class: "hpgl-sec" }, [
+              h("div", { class: "hpgl-sec-title" }, [
+                h("span", this.t("基础配置", "Basic Settings")),
+                h("div", { class: "hpgl-row", style: { gap: "6px", fontWeight: 500, textTransform: "none", letterSpacing: 0, color: "var(--text-regular, inherit)" } }, [
+                  h("span", { style: { fontSize: "12px" } }, this.t("启用此规则", "Enabled")),
+                  sw(this.ruleModal.enabled === "1", function (v) { self.ruleModal.enabled = v ? "1" : "0"; })
+                ])
+              ]),
+              h("div", { class: "hpgl-grid-3c" }, [
+                h("div", { class: "hpgl-field", style: { marginBottom: 0 } }, [
+                  h("span", { class: "hpgl-field-lbl" }, this.t("规则名称", "Rule Name")),
+                  h("input", { class: "hpgl-input", attrs: { placeholder: this.t("例如：AI 服务分流", "e.g. AI Services") }, domProps: { value: this.ruleModal.label }, on: { input: function (e) { self.ruleModal.label = e.target.value; } } })
+                ]),
+                h("div", { class: "hpgl-field", style: { marginBottom: 0 } }, [
+                  h("span", { class: "hpgl-field-lbl" }, this.t("匹配引擎", "Engine")),
+                  h("select", { class: "hpgl-select", domProps: { value: this.ruleModal.engine }, on: { change: function (e) { self.ruleModal.engine = e.target.value; } } }, [
+                    h("option", { attrs: { value: "xray" } }, "Xray (域名/协议)"),
+                    h("option", { attrs: { value: "nft" } }, "NFT (内核 IP/端口)")
+                  ])
+                ]),
+                h("div", { class: "hpgl-field", style: { marginBottom: 0 } }, [
+                  h("span", { class: "hpgl-field-lbl" }, this.t("策略 / 出站", "Outbound Policy")),
+                  h("select", { class: "hpgl-select", domProps: { value: this.ruleModal.outbound }, on: { change: function (e) { self.ruleModal.outbound = e.target.value; } } }, [
+                    h("option", { attrs: { value: "proxy-out" } }, this.t("主代理 (Proxy)", "Main Proxy")),
+                    h("option", { attrs: { value: "direct-out" } }, this.t("直连 (Direct)", "Direct")),
+                    h("option", { attrs: { value: "block-out" } }, this.t("拦截 (Reject)", "Reject")),
+                    h("option", { attrs: { value: "auto" } }, this.t("自动（跟随兜底 DNS）", "Auto"))
+                  ].concat((st.nodes || []).map(function (n) { return h("option", { attrs: { value: n.id } }, self.nodeMap[n.id]); })))
                 ])
               ])
             ]),
-            h("div", { class: "hpgl-form-row" }, [
-              h("span", { class: "hpgl-form-lbl" }, this.t("策略 / 出站", "Outbound")),
-              h("div", { class: "hpgl-form-ctl" }, [
-                h("select", { class: "hpgl-select", domProps: { value: this.ruleModal.outbound }, on: { change: function (e) { self.ruleModal.outbound = e.target.value; } } }, [
-                  h("option", { attrs: { value: "proxy-out" } }, this.t("主代理", "Main Proxy")),
-                  h("option", { attrs: { value: "direct-out" } }, this.t("直连", "Direct")),
-                  h("option", { attrs: { value: "block-out" } }, this.t("拦截", "Reject")),
-                  h("option", { attrs: { value: "auto" } }, this.t("自动（跟随兜底 DNS）", "Auto"))
-                ].concat((st.nodes || []).map(function (n) { return h("option", { attrs: { value: n.id } }, self.nodeMap[n.id]); })))
-              ])
-            ]),
-            this.ruleModal.engine === "xray" ? h("div", { class: "hpgl-form-row top" }, [h("span", { class: "hpgl-form-lbl" }, this.t("自定义域名", "Domains")), h("div", { class: "hpgl-form-ctl" }, [h("textarea", { class: "hpgl-textarea", attrs: { rows: 2, placeholder: "openai.com\nnetflix.com" }, domProps: { value: this.ruleModal.domainsText }, on: { input: function (e) { self.ruleModal.domainsText = e.target.value; } } })])]) : null,
-            this.ruleModal.engine === "xray" ? h("div", { class: "hpgl-form-row top" }, [
-              h("span", { class: "hpgl-form-lbl", style: { paddingTop: "5px" } }, "GeoSite"),
-              renderGeoPicker("geositeText", this.t("逗号分隔，支持手动输入任意 geosite 标签", "Comma-separated geosite tags"), GEOSITE_GROUPS, GEOSITE_QUICK)
-            ]) : null,
-            h("div", { class: "hpgl-form-row top" }, [
-              h("span", { class: "hpgl-form-lbl", style: { paddingTop: "5px" } }, "GeoIP"),
-              renderGeoPicker("geoipText", this.t("逗号分隔，如 cn,private,us", "Comma-separated geoip tags"), GEOIP_GROUPS, GEOIP_QUICK)
-            ]),
-            h("div", { class: "hpgl-form-row" }, [
-              h("span", { class: "hpgl-form-lbl" }, "IP / CIDR"),
-              h("div", { class: "hpgl-form-ctl" }, [
-                h("input", { class: "hpgl-input", attrs: { placeholder: "1.1.1.1, 8.8.8.8, 192.168.0.0/16" }, domProps: { value: this.ruleModal.cidrText }, on: { input: function (e) { self.ruleModal.cidrText = e.target.value; } } })
-              ])
-            ]),
-            this.ruleModal.engine === "xray" ? h("div", { class: "hpgl-form-row" }, [
-              h("span", { class: "hpgl-form-lbl" }, this.t("DNS 服务器", "DNS Server")),
-              h("div", { class: "hpgl-form-ctl" }, [
-                h("select", { class: "hpgl-select", style: { width: "145px" }, domProps: { value: this.ruleModal.dns_server }, on: { change: function (e) { self.ruleModal.dns_server = e.target.value; } } }, [
-                  h("option", { attrs: { value: "auto" } }, this.t("自动（跟随出站）", "Auto")),
-                  h("option", { attrs: { value: "direct" } }, this.t("直连 DNS", "Direct DNS")),
-                  h("option", { attrs: { value: "proxy" } }, this.t("代理 DNS", "Proxy DNS")),
-                  h("option", { attrs: { value: "fallback" } }, this.t("兜底 DNS", "Fallback DNS"))
+
+            /* Section 2: Match Conditions */
+            h("div", { class: "hpgl-sec" }, [
+              h("div", { class: "hpgl-sec-title" }, [h("span", this.t("匹配条件", "Match Conditions"))]),
+              this.ruleModal.engine === "xray" ? h("div", { class: "hpgl-field" }, [
+                h("span", { class: "hpgl-field-lbl" }, "GeoSite " + this.t("域名规则集", "Domain Lists")),
+                renderGeoPicker("geositeText", this.t("逗号分隔，支持手动输入任意 geosite 标签", "Comma-separated geosite tags"), GEOSITE_GROUPS, GEOSITE_QUICK)
+              ]) : null,
+              h("div", { class: "hpgl-field" }, [
+                h("span", { class: "hpgl-field-lbl" }, "GeoIP " + this.t("地址规则集", "IP Lists")),
+                renderGeoPicker("geoipText", this.t("逗号分隔，如 cn,private,us", "Comma-separated geoip tags"), GEOIP_GROUPS, GEOIP_QUICK)
+              ]),
+              h("div", { class: this.ruleModal.engine === "xray" ? "hpgl-grid-2c" : "", style: { marginBottom: "10px" } }, [
+                this.ruleModal.engine === "xray" ? h("div", { class: "hpgl-field", style: { marginBottom: 0 } }, [
+                  h("span", { class: "hpgl-field-lbl" }, this.t("自定义域名（每行一个或逗号分隔）", "Custom Domains")),
+                  h("textarea", { class: "hpgl-textarea", style: { fontFamily: "Consolas, Monaco, monospace", fontSize: "12.5px" }, attrs: { rows: 2, placeholder: "openai.com\nnetflix.com" }, domProps: { value: this.ruleModal.domainsText }, on: { input: function (e) { self.ruleModal.domainsText = e.target.value; } } })
+                ]) : null,
+                h("div", { class: "hpgl-field", style: { marginBottom: 0 } }, [
+                  h("span", { class: "hpgl-field-lbl" }, "IP / CIDR"),
+                  h("textarea", { class: "hpgl-textarea", style: { fontFamily: "Consolas, Monaco, monospace", fontSize: "12.5px" }, attrs: { rows: 2, placeholder: "1.1.1.1\n192.168.0.0/16" }, domProps: { value: this.ruleModal.cidrText }, on: { input: function (e) { self.ruleModal.cidrText = e.target.value; } } })
+                ])
+              ]),
+              h("div", { class: this.ruleModal.engine === "xray" ? "hpgl-grid-3c" : "hpgl-grid-2c" }, [
+                h("div", { class: "hpgl-field", style: { marginBottom: 0 } }, [
+                  h("span", { class: "hpgl-field-lbl" }, this.t("目标端口", "Port")),
+                  h("input", { class: "hpgl-input", attrs: { placeholder: "443, 853, 0-65535" }, domProps: { value: this.ruleModal.portText }, on: { input: function (e) { self.ruleModal.portText = e.target.value; } } })
                 ]),
-                h("select", {
-                  class: "hpgl-select",
-                  style: { width: "130px" },
-                  domProps: { value: "" },
-                  on: { change: function (e) { if (e.target.value) self.ruleModal.expGeoText = addTagVal(self.ruleModal.expGeoText, e.target.value); e.target.value = ""; } }
-                }, [h("option", { attrs: { value: "" } }, "+ " + this.t("期望 GeoIP", "Exp GeoIP"))].concat(
-                  ["cn", "private", "hk", "tw", "jp", "sg", "us", "ir", "ru", "tr", "id", "vn", "by"].map(function (g) { return h("option", { attrs: { value: g } }, g); })
-                )),
-                h("input", { class: "hpgl-input", style: { flex: 1 }, attrs: { placeholder: this.t("如 cn,private", "e.g. cn,private") }, domProps: { value: this.ruleModal.expGeoText }, on: { input: function (e) { self.ruleModal.expGeoText = e.target.value; } } }),
-                h("label", { style: { display: "inline-flex", alignItems: "center", gap: "4px" } }, [
-                  h("input", { attrs: { type: "checkbox" }, domProps: { checked: this.ruleModal.dns_fallback === "1" }, on: { change: function (e) { self.ruleModal.dns_fallback = e.target.checked ? "1" : "0"; } } }),
-                  h("span", this.t("允许回退", "Fallback"))
+                h("div", { class: "hpgl-field", style: { marginBottom: 0 } }, [
+                  h("span", { class: "hpgl-field-lbl" }, this.t("传输层网络", "Network")),
+                  h("select", { class: "hpgl-select", domProps: { value: this.ruleModal.network }, on: { change: function (e) { self.ruleModal.network = e.target.value; } } }, [
+                    h("option", { attrs: { value: "" } }, "TCP + UDP"),
+                    h("option", { attrs: { value: "tcp" } }, "TCP"),
+                    h("option", { attrs: { value: "udp" } }, "UDP")
+                  ])
+                ]),
+                this.ruleModal.engine === "xray" ? h("div", { class: "hpgl-field", style: { marginBottom: 0 } }, [
+                  h("span", { class: "hpgl-field-lbl" }, this.t("嗅探协议", "Protocol")),
+                  h("input", { class: "hpgl-input", attrs: { placeholder: "http, tls, quic, bittorrent" }, domProps: { value: this.ruleModal.protoText }, on: { input: function (e) { self.ruleModal.protoText = e.target.value; } } })
+                ]) : null
+              ])
+            ]),
+
+            /* Section 3: DNS Routing (Xray only) */
+            this.ruleModal.engine === "xray" ? h("div", { class: "hpgl-sec" }, [
+              h("div", { class: "hpgl-sec-title" }, [
+                h("span", this.t("DNS 解析联动", "DNS Routing")),
+                h("div", { class: "hpgl-row", style: { gap: "6px", fontWeight: 500, textTransform: "none", letterSpacing: 0, color: "var(--text-regular, inherit)" } }, [
+                  h("span", { style: { fontSize: "12px" } }, this.t("允许 DNS 回退", "Allow DNS Fallback")),
+                  sw(this.ruleModal.dns_fallback === "1", function (v) { self.ruleModal.dns_fallback = v ? "1" : "0"; })
+                ])
+              ]),
+              h("div", { class: "hpgl-grid-2c" }, [
+                h("div", { class: "hpgl-field", style: { marginBottom: 0 } }, [
+                  h("span", { class: "hpgl-field-lbl" }, this.t("DNS 服务器", "DNS Server")),
+                  h("select", { class: "hpgl-select", domProps: { value: this.ruleModal.dns_server }, on: { change: function (e) { self.ruleModal.dns_server = e.target.value; } } }, [
+                    h("option", { attrs: { value: "auto" } }, this.t("自动（跟随出站）", "Auto")),
+                    h("option", { attrs: { value: "direct" } }, this.t("直连 DNS", "Direct DNS")),
+                    h("option", { attrs: { value: "proxy" } }, this.t("代理 DNS", "Proxy DNS")),
+                    h("option", { attrs: { value: "fallback" } }, this.t("兜底 DNS", "Fallback DNS"))
+                  ])
+                ]),
+                h("div", { class: "hpgl-field", style: { marginBottom: 0 } }, [
+                  h("span", { class: "hpgl-field-lbl" }, this.t("期望 GeoIP（防污染校验）", "Expected GeoIP")),
+                  h("div", { class: "hpgl-row", style: { flexWrap: "nowrap" } }, [
+                    h("select", {
+                      class: "hpgl-select",
+                      style: { width: "120px", flexShrink: 0 },
+                      domProps: { value: "" },
+                      on: { change: function (e) { if (e.target.value) self.ruleModal.expGeoText = addTagVal(self.ruleModal.expGeoText, e.target.value); e.target.value = ""; } }
+                    }, [h("option", { attrs: { value: "" } }, "+ " + this.t("快速添加", "Quick Add"))].concat(
+                      ["cn", "private", "hk", "tw", "jp", "sg", "us", "ir", "ru", "tr", "id", "vn", "by"].map(function (g) { return h("option", { attrs: { value: g } }, g); })
+                    )),
+                    h("input", { class: "hpgl-input", style: { flex: 1 }, attrs: { placeholder: this.t("如 cn,private", "e.g. cn,private") }, domProps: { value: this.ruleModal.expGeoText }, on: { input: function (e) { self.ruleModal.expGeoText = e.target.value; } } })
+                  ])
                 ])
               ])
-            ]) : null,
-            h("div", { class: "hpgl-form-row", style: { marginBottom: 0 } }, [
-              h("span", { class: "hpgl-form-lbl" }, this.t("端口 / 网络 / 协议", "Port / Net / Proto")),
-              h("div", { class: "hpgl-form-ctl" }, [
-                h("input", { class: "hpgl-input", style: { flex: 1 }, attrs: { placeholder: "443,853" }, domProps: { value: this.ruleModal.portText }, on: { input: function (e) { self.ruleModal.portText = e.target.value; } } }),
-                h("select", { class: "hpgl-select", style: { width: "100px" }, domProps: { value: this.ruleModal.network }, on: { change: function (e) { self.ruleModal.network = e.target.value; } } }, [
-                  h("option", { attrs: { value: "" } }, "TCP+UDP"),
-                  h("option", { attrs: { value: "tcp" } }, "TCP"),
-                  h("option", { attrs: { value: "udp" } }, "UDP")
-                ]),
-                this.ruleModal.engine === "xray" ? h("input", { class: "hpgl-input", style: { flex: 1 }, attrs: { placeholder: "http,tls,quic" }, domProps: { value: this.ruleModal.protoText }, on: { input: function (e) { self.ruleModal.protoText = e.target.value; } } }) : null
-              ])
-            ])
+            ]) : null
           ]),
           h("div", { class: "hpgl-modal-foot" }, [
             h("button", { class: "hpgl-btn", on: { click: function () { self.ruleModal = null; } } }, this.t("取消", "Cancel")),
-            h("button", { class: "hpgl-btn primary", on: { click: this.doSaveRule } }, this.t("保存", "Save"))
+            h("button", { class: "hpgl-btn primary", on: { click: this.doSaveRule } }, this.t("保存并应用", "Save & Apply"))
           ])
         ])
       ]) : null;
