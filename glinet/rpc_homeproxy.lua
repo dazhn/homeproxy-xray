@@ -1,5 +1,5 @@
 -- /usr/lib/oui-httpd/rpc/homeproxy
--- GL.iNet SDK4 RPC bridge for HomeProxy-Xray (Lua 5.1 / ngx_lua -> ubus luci.homeproxy + UCI)
+-- Full-featured GL.iNet SDK4 RPC bridge for HomeProxy-Xray (Lua 5.1 / ngx_lua -> ubus luci.homeproxy + UCI)
 
 local uci = require "uci"
 local ubus = require "oui.ubus"
@@ -24,19 +24,19 @@ local function to_list(v)
     if type(v) == "table" then
         local out = {}
         for _, item in ipairs(v) do
-            if type(item) == "string" and item ~= "" then
-                out[#out + 1] = item
+            if type(item) == "string" and trim(item) ~= "" then
+                out[#out + 1] = trim(item)
             end
         end
         return out
-    elseif type(v) == "string" and v ~= "" then
-        return { v }
+    elseif type(v) == "string" and trim(v) ~= "" then
+        return { trim(v) }
     end
     return {}
 end
 
-local function ubus_hp(method, params)
-    local ok, res = pcall(ubus.call, "luci.homeproxy", method, params or {})
+local function ubus_hp(method, params, timeout_ms)
+    local ok, res = pcall(ubus.call, "luci.homeproxy", method, params or {}, timeout_ms or 30000)
     if not ok or type(res) ~= "table" then
         return { ok = false, error = tostring(res or "ubus call failed") }
     end
@@ -143,6 +143,40 @@ local function read_dhcp_leases()
     return out
 end
 
+local function list_net_devices()
+    local out = {}
+    local raw = spawn_cmd({ "sh", "-c", "ls /sys/class/net 2>/dev/null" }, 3000)
+    for dev in raw:gmatch("%S+") do
+        if dev ~= "lo" then
+            out[#out + 1] = dev
+        end
+    end
+    return out
+end
+
+local NODE_STR_FIELDS = {
+    "label", "type", "address", "port", "uuid", "password", "username",
+    "shadowsocks_encrypt_method", "vmess_encrypt", "vless_flow", "packet_encoding",
+    "transport", "ws_host", "ws_path", "websocket_early_data", "websocket_early_data_header",
+    "grpc_servicename", "httpupgrade_host", "http_path",
+    "xhttp_mode", "xhttp_host", "xhttp_path", "xhttp_extra",
+    "tls", "tls_sni", "tls_utls", "tls_cert_sha256", "tls_verify_name",
+    "tls_min_version", "tls_max_version", "tls_ech", "tls_ech_config",
+    "tls_reality", "tls_reality_public_key", "tls_reality_short_id",
+    "hysteria_obfs_type", "hysteria_obfs_password", "hysteria_hop_interval",
+    "hysteria_down_mbps", "hysteria_up_mbps",
+    "wireguard_private_key", "wireguard_peer_public_key", "wireguard_pre_shared_key",
+    "wireguard_mtu", "wireguard_persistent_keepalive_interval",
+    "multiplex", "multiplex_max_streams",
+    "udp_over_tcp", "udp_over_tcp_version",
+    "tcp_fast_open", "tcp_multi_path",
+    "dialer_proxy", "tls_fragment", "tls_fragment_packets", "tls_fragment_length", "tls_fragment_interval"
+}
+
+local NODE_LIST_FIELDS = {
+    "tls_alpn", "hysteria_hopping_port", "wireguard_local_address", "wireguard_reserved"
+}
+
 function M.get_status()
     return {
         runtime = ubus_hp("runtime_status"),
@@ -156,46 +190,27 @@ function M.get_all()
     local c = uci.cursor()
     local cfg = c:get_all("homeproxy", "config") or {}
     local infra = c:get_all("homeproxy", "infra") or {}
+    local routing = c:get_all("homeproxy", "routing") or {}
     local dns = c:get_all("homeproxy", "dns") or {}
     local sub = c:get_all("homeproxy", "subscription") or {}
     local ctrl = c:get_all("homeproxy", "control") or {}
 
     local nodes = {}
     c:foreach("homeproxy", "node", function(s)
-        nodes[#nodes + 1] = {
+        local item = {
             id = s[".name"],
-            label = s.label or ((s.address or "") .. ":" .. (s.port or "")),
-            type = s.type or "",
-            address = s.address or "",
-            port = s.port or "",
-            grouphash = s.grouphash or "",
-            uuid = s.uuid or "",
-            password = s.password or "",
-            username = s.username or "",
-            shadowsocks_encrypt_method = s.shadowsocks_encrypt_method or "",
-            vmess_encrypt = s.vmess_encrypt or "",
-            vless_flow = s.vless_flow or "",
-            transport = s.transport or "",
-            ws_host = s.ws_host or "",
-            ws_path = s.ws_path or "",
-            grpc_servicename = s.grpc_servicename or "",
-            httpupgrade_host = s.httpupgrade_host or "",
-            http_path = s.http_path or "",
-            xhttp_mode = s.xhttp_mode or "",
-            xhttp_host = s.xhttp_host or "",
-            xhttp_path = s.xhttp_path or "",
-            xhttp_extra = s.xhttp_extra or "",
-            tls = s.tls or "0",
-            tls_sni = s.tls_sni or "",
-            tls_utls = s.tls_utls or "",
-            tls_alpn = to_list(s.tls_alpn),
-            tls_reality = s.tls_reality or "0",
-            tls_reality_public_key = s.tls_reality_public_key or "",
-            tls_reality_short_id = s.tls_reality_short_id or "",
-            hysteria_obfs_type = s.hysteria_obfs_type or "",
-            hysteria_obfs_password = s.hysteria_obfs_password or "",
-            hysteria_hopping_port = to_list(s.hysteria_hopping_port)
+            grouphash = s.grouphash or ""
         }
+        for _, f in ipairs(NODE_STR_FIELDS) do
+            item[f] = s[f] or ""
+        end
+        if item.label == "" then
+            item.label = (item.address ~= "" and (item.address .. ":" .. item.port)) or item.id
+        end
+        for _, f in ipairs(NODE_LIST_FIELDS) do
+            item[f] = to_list(s[f])
+        end
+        nodes[#nodes + 1] = item
     end)
 
     local rules = {}
@@ -208,13 +223,16 @@ function M.get_all()
             action = s.action or "route",
             outbound = s.outbound or "proxy-out",
             dns_server = s.dns_server or "auto",
+            dns_fallback = s.dns_fallback or "0",
+            dns_expected_geoip = to_list(s.dns_expected_geoip),
             domains = to_list(s.domains),
             geosite = to_list(s.geosite),
             geoip = to_list(s.geoip),
             ip_cidr = to_list(s.ip_cidr),
             port = to_list(s.port),
             network = s.network or "",
-            protocol = to_list(s.protocol)
+            protocol = to_list(s.protocol),
+            rule_list_url = to_list(s.rule_list_url)
         }
     end)
 
@@ -238,6 +256,13 @@ function M.get_all()
     local proxy_nodes = to_list(cfg.proxy_nodes)
     local main_node = proxy_nodes[1] or cfg.main_node or (c:get("homeproxy", "preset_main", "node") or "")
 
+    local ecs_val = ""
+    if dns.client_subnet_mode == "off" then
+        ecs_val = "off"
+    elseif dns.client_subnet_mode == "manual" and dns.client_subnet then
+        ecs_val = dns.client_subnet
+    end
+
     return {
         features = ubus_hp("xray_get_features"),
         runtime = ubus_hp("runtime_status"),
@@ -254,14 +279,28 @@ function M.get_all()
             balancer_strategy = cfg.balancer_strategy or "disabled",
             balancer_probe_url = cfg.balancer_probe_url or "",
             balancer_probe_interval = cfg.balancer_probe_interval or "",
-            log_level = cfg.log_level or "warn"
+            log_level = cfg.log_level or "warn",
+            gomemlimit = cfg.gomemlimit or "",
+            auto_flush_ct = cfg.auto_flush_ct or "0",
+            sniff_enabled = cfg.sniff_enabled or "1",
+            sniff_route_only = cfg.sniff_route_only or "1"
         },
         dns = {
             dns_redirect = infra.dns_redirect or "1",
             direct_dns = format_dns_sec(d_direct),
             proxy_dns = format_dns_sec(d_proxy) ~= "" and format_dns_sec(d_proxy) or "https://1.1.1.1/dns-query",
             fallback_dns = format_dns_sec(d_fallback),
-            fakedns_enabled = dns.fakedns_enabled or "0"
+            fakedns_enabled = dns.fakedns_enabled or "0",
+            fakedns_pool_v4 = dns.fakedns_pool_v4 or "198.18.0.0/15",
+            fakedns_pool_v6 = dns.fakedns_pool_v6 or "fc00::/18",
+            fakedns_pool_size = dns.fakedns_pool_size or "65535",
+            fakedns_domains = to_list(dns.fakedns_domains),
+            domain_strategy = routing.domain_strategy or "auto",
+            client_subnet = ecs_val,
+            proxy_dns_ipv4_only = dns.proxy_dns_ipv4_only or "0",
+            default_strategy = dns.default_strategy or "",
+            static_hosts_enabled = dns.static_hosts_enabled or "0",
+            static_hosts = to_list(dns.static_hosts)
         },
         subscription = {
             auto_update = sub.auto_update or "0",
@@ -270,11 +309,15 @@ function M.get_all()
             subscription_url = to_list(sub.subscription_url),
             filter_nodes = sub.filter_nodes or "disabled",
             filter_keywords = to_list(sub.filter_keywords),
-            user_agent = sub.user_agent or ""
+            user_agent = sub.user_agent or "",
+            packet_encoding = sub.packet_encoding or "xudp"
         },
         control = {
-            lan_proxy_mode = ctrl.lan_proxy_mode or "disabled"
+            lan_proxy_mode = ctrl.lan_proxy_mode or "disabled",
+            listen_interfaces = to_list(ctrl.listen_interfaces),
+            bind_interface = ctrl.bind_interface or ""
         },
+        net_devices = list_net_devices(),
         nodes = nodes,
         rules = rules,
         lan_hosts = lan_hosts,
@@ -334,7 +377,11 @@ function M.set_mode(params)
 end
 
 function M.preset_apply(params)
-    return ubus_hp("preset_apply", { preset = params.preset, node = params.node or "-", reload = "1" })
+    return ubus_hp("preset_apply", {
+        preset = params.preset,
+        node = params.node or "-",
+        reload = (params.reload == "0" or params.reload == false) and "0" or "1"
+    })
 end
 
 function M.set_main_node(params)
@@ -342,23 +389,27 @@ function M.set_main_node(params)
 end
 
 function M.res_update(params)
-    return ubus_hp("resources_update", { type = params.type, lang = params.lang or "" })
+    return ubus_hp("resources_update", { type = params.type, lang = params.lang or "" }, 60000)
 end
 
 function M.latency_check(params)
-    return ubus_hp("latency_check", { site = params.site })
+    return ubus_hp("latency_check", { site = params.site }, 10000)
 end
 
 function M.egress_ip()
-    return ubus_hp("egress_ip", {})
+    return ubus_hp("egress_ip", {}, 12000)
 end
 
 function M.node_tcping(params)
-    return ubus_hp("node_tcping", { node = params.node })
+    return ubus_hp("node_tcping", { node = params.node }, 8000)
 end
 
 function M.geo_lookup(params)
-    return ubus_hp("geo_lookup", { query = params.query, action = params.action or "match" })
+    return ubus_hp("geo_lookup", { query = params.query, action = params.action or "match" }, 15000)
+end
+
+function M.xray_generator(params)
+    return ubus_hp("xray_generator", { type = params.type, params = params.params or "" }, 10000)
 end
 
 function M.conntrack_flush()
@@ -387,7 +438,15 @@ function M.save_subscription(params)
     else
         c:delete("homeproxy", "subscription", "user_agent")
     end
+    if params.packet_encoding ~= nil then
+        if trim(params.packet_encoding) ~= "" then
+            c:set("homeproxy", "subscription", "packet_encoding", trim(params.packet_encoding))
+        else
+            c:delete("homeproxy", "subscription", "packet_encoding")
+        end
+    end
     c:commit("homeproxy")
+    reload_bg()
     return { ok = true }
 end
 
@@ -414,6 +473,32 @@ function M.remove_sub_nodes()
     return { ok = true, removed = removed }
 end
 
+function M.save_node(params)
+    local c = uci.cursor()
+    local is_new = (not params.id or trim(params.id) == "")
+    local id = is_new and ("node_" .. string.format("%04x%04x", os.time() % 65536, math.random(0, 65535))) or trim(params.id)
+    if is_new then
+        c:set("homeproxy", id, "node")
+    end
+    for _, f in ipairs(NODE_STR_FIELDS) do
+        local v = params[f]
+        if v ~= nil and v ~= cjson.null and trim(tostring(v)) ~= "" then
+            c:set("homeproxy", id, f, trim(tostring(v)))
+        elseif params[f] ~= nil then
+            c:delete("homeproxy", id, f)
+        end
+    end
+    for _, f in ipairs(NODE_LIST_FIELDS) do
+        if params[f] ~= nil then
+            local arr = to_list(params[f])
+            if #arr > 0 then c:set("homeproxy", id, f, arr) else c:delete("homeproxy", id, f) end
+        end
+    end
+    c:commit("homeproxy")
+    reload_bg()
+    return { ok = true, id = id }
+end
+
 function M.import_links(params)
     local items = params.nodes
     if type(items) ~= "table" or #items == 0 then
@@ -424,11 +509,16 @@ function M.import_links(params)
     local count = 0
     for _, n in ipairs(items) do
         if type(n) == "table" and n.type and n.address and n.port then
-            local sid = n.id or ("node_" .. tostring(os.time()) .. "_" .. tostring(count))
+            local sid = (n.id and trim(n.id) ~= "") and trim(n.id) or ("node_" .. string.format("%04x%04x", (os.time() + count) % 65536, math.random(0, 65535)))
             c:set("homeproxy", sid, "node")
             for k, v in pairs(n) do
                 if k ~= "id" and v ~= nil and v ~= "" and v ~= cjson.null then
-                    c:set("homeproxy", sid, k, v)
+                    if type(v) == "table" then
+                        local arr = to_list(v)
+                        if #arr > 0 then c:set("homeproxy", sid, k, arr) end
+                    else
+                        c:set("homeproxy", sid, k, tostring(v))
+                    end
                 end
             end
             if (n.type == "vless" or n.type == "vmess") and not n.packet_encoding then
@@ -451,17 +541,12 @@ function M.delete_node(params)
     return { ok = true }
 end
 
-function M.save_dns(params)
+function M.save_dns_adv(params)
     local c = uci.cursor()
-    if params.dns_redirect ~= nil then
-        c:set("homeproxy", "infra", "dns_redirect", tostring(params.dns_redirect))
-    end
-    if not c:get("homeproxy", "dns") then
-        c:set("homeproxy", "dns", "homeproxy")
-    end
-    if params.fakedns_enabled ~= nil then
-        c:set("homeproxy", "dns", "fakedns_enabled", tostring(params.fakedns_enabled))
-    end
+    if not c:get("homeproxy", "dns") then c:set("homeproxy", "dns", "homeproxy") end
+    if not c:get("homeproxy", "routing") then c:set("homeproxy", "routing", "homeproxy") end
+
+    if params.dns_redirect ~= nil then c:set("homeproxy", "infra", "dns_redirect", tostring(params.dns_redirect)) end
     if params.direct_dns ~= nil then
         local sp = parse_dns_spec(params.direct_dns, "udp", "local", nil, nil)
         local lbl = (sp.server == "local") and "Direct DNS (WAN ISP)" or ("Direct DNS (" .. sp.server .. ")")
@@ -478,6 +563,46 @@ function M.save_dns(params)
         upsert_dns(c, "preset_dns_fallback", sp, lbl, "auto")
         c:set("homeproxy", "dns", "default_server", "preset_dns_fallback")
     end
+
+    if params.fakedns_enabled ~= nil then c:set("homeproxy", "dns", "fakedns_enabled", tostring(params.fakedns_enabled)) end
+    if params.fakedns_pool_v4 ~= nil and trim(params.fakedns_pool_v4) ~= "" then c:set("homeproxy", "dns", "fakedns_pool_v4", trim(params.fakedns_pool_v4)) end
+    if params.fakedns_pool_v6 ~= nil and trim(params.fakedns_pool_v6) ~= "" then c:set("homeproxy", "dns", "fakedns_pool_v6", trim(params.fakedns_pool_v6)) end
+    if params.fakedns_pool_size ~= nil and trim(params.fakedns_pool_size) ~= "" then c:set("homeproxy", "dns", "fakedns_pool_size", trim(params.fakedns_pool_size)) end
+    if params.fakedns_domains ~= nil then
+        local arr = to_list(params.fakedns_domains)
+        if #arr > 0 then c:set("homeproxy", "dns", "fakedns_domains", arr) else c:delete("homeproxy", "dns", "fakedns_domains") end
+    end
+
+    if params.domain_strategy ~= nil then c:set("homeproxy", "routing", "domain_strategy", tostring(params.domain_strategy)) end
+    if params.client_subnet ~= nil then
+        local ecs = trim(params.client_subnet)
+        if ecs == "" or ecs:lower() == "auto" then
+            c:set("homeproxy", "dns", "client_subnet_mode", "auto")
+            c:delete("homeproxy", "dns", "client_subnet")
+        elseif ecs:lower() == "off" then
+            c:set("homeproxy", "dns", "client_subnet_mode", "off")
+            c:delete("homeproxy", "dns", "client_subnet")
+        else
+            c:set("homeproxy", "dns", "client_subnet_mode", "manual")
+            c:set("homeproxy", "dns", "client_subnet", ecs)
+        end
+    end
+    if params.proxy_dns_ipv4_only ~= nil then c:set("homeproxy", "dns", "proxy_dns_ipv4_only", tostring(params.proxy_dns_ipv4_only)) end
+    if params.default_strategy ~= nil then
+        if trim(params.default_strategy) ~= "" then c:set("homeproxy", "dns", "default_strategy", trim(params.default_strategy)) else c:delete("homeproxy", "dns", "default_strategy") end
+    end
+    if params.static_hosts_enabled ~= nil then c:set("homeproxy", "dns", "static_hosts_enabled", tostring(params.static_hosts_enabled)) end
+    if params.static_hosts ~= nil then
+        local arr = to_list(params.static_hosts)
+        if #arr > 0 then c:set("homeproxy", "dns", "static_hosts", arr) else c:delete("homeproxy", "dns", "static_hosts") end
+    end
+    if params.sniff_enabled ~= nil then c:set("homeproxy", "config", "sniff_enabled", tostring(params.sniff_enabled)) end
+    if params.sniff_route_only ~= nil then c:set("homeproxy", "config", "sniff_route_only", tostring(params.sniff_route_only)) end
+    if params.gomemlimit ~= nil then
+        if trim(params.gomemlimit) ~= "" then c:set("homeproxy", "config", "gomemlimit", trim(params.gomemlimit)) else c:delete("homeproxy", "config", "gomemlimit") end
+    end
+    if params.auto_flush_ct ~= nil then c:set("homeproxy", "config", "auto_flush_ct", tostring(params.auto_flush_ct)) end
+
     c:commit("homeproxy")
     reload_bg()
     return { ok = true }
@@ -495,8 +620,8 @@ end
 
 function M.save_rule(params)
     local c = uci.cursor()
-    local is_new = (not params.id or params.id == "")
-    local id = is_new and ("rule_" .. string.format("%04x%04x", os.time() % 65536, math.random(0, 65535))) or params.id
+    local is_new = (not params.id or trim(params.id) == "")
+    local id = is_new and ("rule_" .. string.format("%04x%04x", os.time() % 65536, math.random(0, 65535))) or trim(params.id)
     if is_new then
         c:set("homeproxy", id, "routing_rule")
     end
@@ -511,19 +636,34 @@ function M.save_rule(params)
         c:set("homeproxy", id, "action", "route")
         c:set("homeproxy", id, "outbound", out)
     end
+    if params.dns_server and params.dns_server ~= "" and params.dns_server ~= "auto" then
+        c:set("homeproxy", id, "dns_server", tostring(params.dns_server))
+    else
+        c:delete("homeproxy", id, "dns_server")
+    end
+    if params.dns_fallback ~= nil then
+        c:set("homeproxy", id, "dns_fallback", tostring(params.dns_fallback))
+    end
     local function set_list_field(field, val)
+        if val == nil then return end
         local arr = to_list(val)
         if #arr > 0 then c:set("homeproxy", id, field, arr) else c:delete("homeproxy", id, field) end
     end
+    set_list_field("dns_expected_geoip", params.dns_expected_geoip)
     set_list_field("domains", params.domains)
     set_list_field("geosite", params.geosite)
     set_list_field("geoip", params.geoip)
     set_list_field("ip_cidr", params.ip_cidr)
     set_list_field("port", params.port)
-    if params.network and params.network ~= "" then c:set("homeproxy", id, "network", params.network) else c:delete("homeproxy", id, "network") end
+    set_list_field("protocol", params.protocol)
+    set_list_field("rule_list_url", params.rule_list_url)
+    if params.network and trim(params.network) ~= "" then
+        c:set("homeproxy", id, "network", trim(params.network))
+    else
+        c:delete("homeproxy", id, "network")
+    end
 
     if is_new then
-        -- Insert right before rule_xray_ads (same as LuCI UI)
         local order = {}
         local ads_idx = nil
         c:foreach("homeproxy", "routing_rule", function(s)
@@ -553,25 +693,48 @@ function M.delete_rule(params)
     return { ok = true }
 end
 
+function M.save_control(params)
+    local c = uci.cursor()
+    if not c:get("homeproxy", "control") then c:set("homeproxy", "control", "homeproxy") end
+    if params.lan_proxy_mode ~= nil then c:set("homeproxy", "control", "lan_proxy_mode", tostring(params.lan_proxy_mode)) end
+    if params.listen_interfaces ~= nil then
+        local arr = to_list(params.listen_interfaces)
+        if #arr > 0 then c:set("homeproxy", "control", "listen_interfaces", arr) else c:delete("homeproxy", "control", "listen_interfaces") end
+    end
+    if params.bind_interface ~= nil then
+        if trim(params.bind_interface) ~= "" then c:set("homeproxy", "control", "bind_interface", trim(params.bind_interface)) else c:delete("homeproxy", "control", "bind_interface") end
+    end
+    c:commit("homeproxy")
+    reload_bg()
+    return { ok = true }
+end
+
 function M.save_lan_host(params)
     local c = uci.cursor()
-    if params.lan_proxy_mode ~= nil then
-        c:set("homeproxy", "control", "lan_proxy_mode", tostring(params.lan_proxy_mode))
+    local target = trim(params.target or "")
+    if target == "" then return { ok = false, error = "target required" } end
+    local id = (params.id and trim(params.id) ~= "") and trim(params.id) or c:add("homeproxy", "lan_host")
+    c:set("homeproxy", id, "label", trim(params.label or ""))
+    c:set("homeproxy", id, "enabled", tostring(params.enabled or "1"))
+    c:set("homeproxy", id, "target", target)
+    c:set("homeproxy", id, "mode", tostring(params.mode or "proxy"))
+    if params.mode == "outbound" and params.outbound and trim(params.outbound) ~= "" then
+        c:set("homeproxy", id, "outbound", trim(params.outbound))
+        c:set("homeproxy", id, "outbound_global", tostring(params.outbound_global or "0"))
+    else
+        c:delete("homeproxy", id, "outbound")
+        c:delete("homeproxy", id, "outbound_global")
     end
-    if params.target and trim(params.target) ~= "" then
-        local id = (params.id and params.id ~= "") and params.id or c:add("homeproxy", "lan_host")
-        c:set("homeproxy", id, "label", trim(params.label or ""))
-        c:set("homeproxy", id, "enabled", tostring(params.enabled or "1"))
-        c:set("homeproxy", id, "target", trim(params.target))
-        c:set("homeproxy", id, "mode", tostring(params.mode or "proxy"))
-        if params.mode == "outbound" and params.outbound and params.outbound ~= "" then
-            c:set("homeproxy", id, "outbound", tostring(params.outbound))
-            c:set("homeproxy", id, "outbound_global", tostring(params.outbound_global or "0"))
-        else
-            c:delete("homeproxy", id, "outbound")
-            c:delete("homeproxy", id, "outbound_global")
-        end
-    end
+    c:commit("homeproxy")
+    reload_bg()
+    return { ok = true, id = id }
+end
+
+function M.toggle_lan_host(params)
+    local id = trim(params.id or "")
+    if id == "" then return { ok = false, error = "missing id" } end
+    local c = uci.cursor()
+    c:set("homeproxy", id, "enabled", tostring(params.enabled or "0"))
     c:commit("homeproxy")
     reload_bg()
     return { ok = true }
