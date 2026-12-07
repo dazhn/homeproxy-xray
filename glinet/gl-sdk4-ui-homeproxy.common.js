@@ -38,6 +38,10 @@
       ".hpgl-tag { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 5px; background: var(--primary-background, rgba(82,114,247,0.14)); color: var(--primary, #5272f7); font-size: 12px; font-weight: 500; max-width: 100%; }",
       ".hpgl-tag-x { cursor: pointer; font-weight: 700; opacity: 0.7; padding: 0 2px; }",
       ".hpgl-tag-x:hover { opacity: 1; color: var(--error, #cf222e); }",
+      ".hpgl-pick-pills { display: flex; flex-wrap: wrap; gap: 5px; width: 100%; }",
+      ".hpgl-pick-pill { padding: 2px 8px; border-radius: 4px; border: 1px solid var(--border, rgba(140,140,140,0.3)); background: var(--background-title, transparent); color: var(--text-weak, #555); font-size: 11.5px; cursor: pointer; user-select: none; transition: all .12s; }",
+      ".hpgl-pick-pill:hover { border-color: var(--primary, #5272f7); color: var(--primary, #5272f7); }",
+      ".hpgl-pick-pill.on { background: var(--primary, #5272f7); border-color: var(--primary, #5272f7); color: #fff; font-weight: 600; }",
       ".hpgl-switch { position: relative; display: inline-flex; align-items: center; width: 38px; height: 21px; border-radius: 11px; background: var(--background-badge, #c0c4cc); cursor: pointer; transition: background .2s; flex-shrink: 0; border: none; padding: 0; vertical-align: middle; }",
       ".hpgl-switch::after { content: ''; position: absolute; left: 2px; top: 2px; width: 17px; height: 17px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.25); transition: transform .2s; }",
       ".hpgl-switch.on { background: var(--primary, #5272f7); }",
@@ -376,6 +380,60 @@
     "Direct Domains": "境内域名",
     "Unmatched Fallback": "未匹配兜底"
   };
+
+  var GEOSITE_GROUPS = [
+    ["基础分流", "Core Routing", [
+      ["cn", "中国大陆 (cn)"], ["geolocation-!cn", "非中国大陆 (geolocation-!cn)"], ["gfw", "GFW 列表 (gfw)"],
+      ["greatfire", "GreatFire"], ["private", "局域网/私有 (private)"], ["tld-cn", ".cn 顶级域"], ["tld-!cn", "非 .cn 顶级域"]
+    ]],
+    ["AI 与开发", "AI & Dev", [
+      ["openai", "OpenAI / ChatGPT"], ["anthropic", "Anthropic / Claude"], ["google-gemini", "Google Gemini"],
+      ["category-ai-!cn", "境外 AI 合集"], ["github", "GitHub"], ["gitlab", "GitLab"],
+      ["docker", "Docker"], ["jetbrains", "JetBrains"], ["category-dev", "开发者平台"]
+    ]],
+    ["科技与云服务", "Tech & Cloud", [
+      ["google", "Google"], ["youtube", "YouTube"], ["apple", "Apple"], ["apple-cn", "Apple 中国"],
+      ["icloud", "iCloud"], ["microsoft", "Microsoft"], ["microsoft@cn", "Microsoft 中国"],
+      ["cloudflare", "Cloudflare"], ["amazon", "Amazon"], ["meta", "Meta / Facebook"]
+    ]],
+    ["社交与通讯", "Social & IM", [
+      ["telegram", "Telegram"], ["twitter", "X / Twitter"], ["discord", "Discord"],
+      ["reddit", "Reddit"], ["instagram", "Instagram"], ["whatsapp", "WhatsApp"],
+      ["line", "LINE"], ["signal", "Signal"], ["wikipedia", "Wikipedia"]
+    ]],
+    ["流媒体与游戏", "Streaming & Games", [
+      ["netflix", "Netflix"], ["disney", "Disney+"], ["spotify", "Spotify"], ["tiktok", "TikTok"],
+      ["twitch", "Twitch"], ["hulu", "Hulu"], ["bahamut", "巴哈姆特"], ["bilibili", "Bilibili"],
+      ["pixiv", "Pixiv"], ["steam", "Steam"], ["steam@cn", "Steam 中国"],
+      ["epicgames", "Epic Games"], ["playstation", "PlayStation"], ["nintendo", "Nintendo"]
+    ]],
+    ["广告与遥测", "Ads & Telemetry", [
+      ["category-ads-all", "全部广告 (category-ads-all)"], ["category-httpdns-cn", "国内 HTTPDNS"],
+      ["win-spy", "Windows 遥测"], ["category-ads-ir", "伊朗广告"]
+    ]],
+    ["国内常用与地区", "CN & Regions", [
+      ["alibaba", "阿里巴巴"], ["tencent", "腾讯"], ["bytedance", "字节跳动"], ["baidu", "百度"],
+      ["jd", "京东"], ["netease", "网易"], ["category-games@cn", "国内游戏"],
+      ["ir", "伊朗 (ir)"], ["ru", "俄罗斯 (ru)"], ["tr", "土耳其 (tr)"], ["id", "印尼 (id)"], ["vn", "越南 (vn)"], ["by", "白俄罗斯 (by)"]
+    ]]
+  ];
+  var GEOSITE_QUICK = ["cn", "geolocation-!cn", "gfw", "google", "youtube", "openai", "anthropic", "github", "telegram", "netflix", "apple", "microsoft", "steam", "category-ads-all"];
+
+  var GEOIP_GROUPS = [
+    ["基础与地区", "Core & Regions", [
+      ["private", "私有/局域网 (private)"], ["cn", "中国大陆 (cn)"], ["hk", "香港 (hk)"], ["tw", "台湾 (tw)"],
+      ["jp", "日本 (jp)"], ["sg", "新加坡 (sg)"], ["kr", "韩国 (kr)"], ["us", "美国 (us)"],
+      ["gb", "英国 (gb)"], ["de", "德国 (de)"], ["fr", "法国 (fr)"], ["ca", "加拿大 (ca)"],
+      ["au", "澳大利亚 (au)"], ["nl", "荷兰 (nl)"], ["ru", "俄罗斯 (ru)"], ["ir", "伊朗 (ir)"],
+      ["tr", "土耳其 (tr)"], ["id", "印尼 (id)"], ["vn", "越南 (vn)"], ["by", "白俄罗斯 (by)"]
+    ]],
+    ["常见服务商 IP", "Service IPs", [
+      ["telegram", "Telegram"], ["google", "Google"], ["facebook", "Facebook / Meta"],
+      ["twitter", "X / Twitter"], ["netflix", "Netflix"], ["cloudflare", "Cloudflare"],
+      ["cloudfront", "CloudFront"], ["fastly", "Fastly"]
+    ]]
+  ];
+  var GEOIP_QUICK = ["private", "cn", "hk", "tw", "jp", "sg", "us", "telegram", "google", "cloudflare"];
 
   var HomeProxyApp = {
     name: "HomeProxyXrayGL",
@@ -1584,8 +1642,63 @@
         ])
       ]) : null;
 
+      var parseTags = function (str) {
+        return String(str || "").split(/[\r\n,]+/).map(function (s) { return s.trim(); }).filter(Boolean);
+      };
+      var toggleTagVal = function (str, tag) {
+        var arr = parseTags(str), i = arr.indexOf(tag);
+        if (i >= 0) arr.splice(i, 1); else arr.push(tag);
+        return arr.join(",");
+      };
+      var addTagVal = function (str, tag) {
+        if (!tag) return str;
+        var arr = parseTags(str);
+        if (arr.indexOf(tag) < 0) arr.push(tag);
+        return arr.join(",");
+      };
+      var renderGeoPicker = function (fieldKey, placeholder, groups, quickList) {
+        var curStr = self.ruleModal[fieldKey] || "", selected = parseTags(curStr);
+        var optgroups = [h("option", { attrs: { value: "" } }, "+ " + self.t("从列表选择添加...", "Pick from list..."))].concat(
+          groups.map(function (g) {
+            return h("optgroup", { attrs: { label: self.t(g[0], g[1]) } }, g[2].map(function (it) {
+              return h("option", { attrs: { value: it[0] } }, it[1]);
+            }));
+          })
+        );
+        return h("div", { class: "hpgl-form-ctl", style: { flexDirection: "column", alignItems: "stretch", gap: "6px" } }, [
+          selected.length ? h("div", { class: "hpgl-row", style: { gap: "4px" } }, selected.map(function (tag) {
+            return h("span", { class: "hpgl-tag" }, [
+              h("span", tag),
+              h("span", { class: "hpgl-tag-x", on: { click: function () { self.ruleModal[fieldKey] = toggleTagVal(self.ruleModal[fieldKey], tag); } } }, "×")
+            ]);
+          })) : null,
+          h("div", { class: "hpgl-row", style: { flexWrap: "nowrap" } }, [
+            h("select", {
+              class: "hpgl-select",
+              style: { width: "185px", flexShrink: 0 },
+              domProps: { value: "" },
+              on: { change: function (e) { if (e.target.value) self.ruleModal[fieldKey] = addTagVal(self.ruleModal[fieldKey], e.target.value); e.target.value = ""; } }
+            }, optgroups),
+            h("input", {
+              class: "hpgl-input",
+              style: { flex: 1 },
+              attrs: { placeholder: placeholder },
+              domProps: { value: curStr },
+              on: { input: function (e) { self.ruleModal[fieldKey] = e.target.value; } }
+            })
+          ]),
+          h("div", { class: "hpgl-pick-pills" }, quickList.map(function (tag) {
+            var on = selected.indexOf(tag) >= 0;
+            return h("span", {
+              class: "hpgl-pick-pill" + (on ? " on" : ""),
+              on: { click: function () { self.ruleModal[fieldKey] = toggleTagVal(self.ruleModal[fieldKey], tag); } }
+            }, (on ? "✓ " : "+ ") + tag);
+          }))
+        ]);
+      };
+
       var ruleModalEl = this.ruleModal ? h("div", { class: "hpgl-modal-mask" }, [
-        h("div", { class: "hpgl-modal" }, [
+        h("div", { class: "hpgl-modal", style: { width: "740px" } }, [
           h("div", { class: "hpgl-modal-head" }, [h("span", this.ruleModal.id ? this.t("编辑分流规则", "Edit Rule") : this.t("新增分流规则", "Add Rule"))]),
           h("div", { class: "hpgl-modal-body" }, [
             h("div", { class: "hpgl-form-row" }, [
@@ -1609,22 +1722,39 @@
                 ].concat((st.nodes || []).map(function (n) { return h("option", { attrs: { value: n.id } }, self.nodeMap[n.id]); })))
               ])
             ]),
-            this.ruleModal.engine === "xray" ? h("div", { class: "hpgl-form-row top" }, [h("span", { class: "hpgl-form-lbl" }, this.t("自定义域名", "Domains")), h("div", { class: "hpgl-form-ctl" }, [h("textarea", { class: "hpgl-textarea", attrs: { rows: 3, placeholder: "openai.com\nnetflix.com" }, domProps: { value: this.ruleModal.domainsText }, on: { input: function (e) { self.ruleModal.domainsText = e.target.value; } } })])]) : null,
-            this.ruleModal.engine === "xray" ? h("div", { class: "hpgl-form-row" }, [h("span", { class: "hpgl-form-lbl" }, "GeoSite"), h("div", { class: "hpgl-form-ctl" }, [h("input", { class: "hpgl-input", attrs: { placeholder: "google,gfw,category-ads-all" }, domProps: { value: this.ruleModal.geositeText }, on: { input: function (e) { self.ruleModal.geositeText = e.target.value; } } })])]) : null,
-            h("div", { class: "hpgl-form-row" }, [h("span", { class: "hpgl-form-lbl" }, "GeoIP / CIDR"), h("div", { class: "hpgl-form-ctl" }, [
-              h("input", { class: "hpgl-input", style: { flex: 1 }, attrs: { placeholder: "GeoIP: cn,private" }, domProps: { value: this.ruleModal.geoipText }, on: { input: function (e) { self.ruleModal.geoipText = e.target.value; } } }),
-              h("input", { class: "hpgl-input", style: { flex: 1 }, attrs: { placeholder: "CIDR: 1.1.1.1" }, domProps: { value: this.ruleModal.cidrText }, on: { input: function (e) { self.ruleModal.cidrText = e.target.value; } } })
-            ])]),
+            this.ruleModal.engine === "xray" ? h("div", { class: "hpgl-form-row top" }, [h("span", { class: "hpgl-form-lbl" }, this.t("自定义域名", "Domains")), h("div", { class: "hpgl-form-ctl" }, [h("textarea", { class: "hpgl-textarea", attrs: { rows: 2, placeholder: "openai.com\nnetflix.com" }, domProps: { value: this.ruleModal.domainsText }, on: { input: function (e) { self.ruleModal.domainsText = e.target.value; } } })])]) : null,
+            this.ruleModal.engine === "xray" ? h("div", { class: "hpgl-form-row top" }, [
+              h("span", { class: "hpgl-form-lbl", style: { paddingTop: "5px" } }, "GeoSite"),
+              renderGeoPicker("geositeText", this.t("逗号分隔，支持手动输入任意 geosite 标签", "Comma-separated geosite tags"), GEOSITE_GROUPS, GEOSITE_QUICK)
+            ]) : null,
+            h("div", { class: "hpgl-form-row top" }, [
+              h("span", { class: "hpgl-form-lbl", style: { paddingTop: "5px" } }, "GeoIP"),
+              renderGeoPicker("geoipText", this.t("逗号分隔，如 cn,private,us", "Comma-separated geoip tags"), GEOIP_GROUPS, GEOIP_QUICK)
+            ]),
+            h("div", { class: "hpgl-form-row" }, [
+              h("span", { class: "hpgl-form-lbl" }, "IP / CIDR"),
+              h("div", { class: "hpgl-form-ctl" }, [
+                h("input", { class: "hpgl-input", attrs: { placeholder: "1.1.1.1, 8.8.8.8, 192.168.0.0/16" }, domProps: { value: this.ruleModal.cidrText }, on: { input: function (e) { self.ruleModal.cidrText = e.target.value; } } })
+              ])
+            ]),
             this.ruleModal.engine === "xray" ? h("div", { class: "hpgl-form-row" }, [
               h("span", { class: "hpgl-form-lbl" }, this.t("DNS 服务器", "DNS Server")),
               h("div", { class: "hpgl-form-ctl" }, [
-                h("select", { class: "hpgl-select", style: { width: "160px" }, domProps: { value: this.ruleModal.dns_server }, on: { change: function (e) { self.ruleModal.dns_server = e.target.value; } } }, [
+                h("select", { class: "hpgl-select", style: { width: "145px" }, domProps: { value: this.ruleModal.dns_server }, on: { change: function (e) { self.ruleModal.dns_server = e.target.value; } } }, [
                   h("option", { attrs: { value: "auto" } }, this.t("自动（跟随出站）", "Auto")),
                   h("option", { attrs: { value: "direct" } }, this.t("直连 DNS", "Direct DNS")),
                   h("option", { attrs: { value: "proxy" } }, this.t("代理 DNS", "Proxy DNS")),
                   h("option", { attrs: { value: "fallback" } }, this.t("兜底 DNS", "Fallback DNS"))
                 ]),
-                h("input", { class: "hpgl-input", style: { flex: 1 }, attrs: { placeholder: this.t("期望 GeoIP (可选, 如 cn)", "Expected GeoIP (optional)") }, domProps: { value: this.ruleModal.expGeoText }, on: { input: function (e) { self.ruleModal.expGeoText = e.target.value; } } }),
+                h("select", {
+                  class: "hpgl-select",
+                  style: { width: "130px" },
+                  domProps: { value: "" },
+                  on: { change: function (e) { if (e.target.value) self.ruleModal.expGeoText = addTagVal(self.ruleModal.expGeoText, e.target.value); e.target.value = ""; } }
+                }, [h("option", { attrs: { value: "" } }, "+ " + this.t("期望 GeoIP", "Exp GeoIP"))].concat(
+                  ["cn", "private", "hk", "tw", "jp", "sg", "us", "ir", "ru", "tr", "id", "vn", "by"].map(function (g) { return h("option", { attrs: { value: g } }, g); })
+                )),
+                h("input", { class: "hpgl-input", style: { flex: 1 }, attrs: { placeholder: this.t("如 cn,private", "e.g. cn,private") }, domProps: { value: this.ruleModal.expGeoText }, on: { input: function (e) { self.ruleModal.expGeoText = e.target.value; } } }),
                 h("label", { style: { display: "inline-flex", alignItems: "center", gap: "4px" } }, [
                   h("input", { attrs: { type: "checkbox" }, domProps: { checked: this.ruleModal.dns_fallback === "1" }, on: { change: function (e) { self.ruleModal.dns_fallback = e.target.checked ? "1" : "0"; } } }),
                   h("span", this.t("允许回退", "Fallback"))
