@@ -178,12 +178,13 @@ function load_geoip_cidrs_by_tag(tags, need_v6) {
 				const fn = f >> 3;
 				if (wire === 2) {
 					const flen = rvar();
+					const fend = pos + flen;
 					if (fn === 1) {
 						cc = uc(substr(buf, pos, flen));
 						if (!want[cc])
 							break;
 					} else if (fn === 2 && want[cc]) {
-						const cend = pos + flen;
+						const cend = fend;
 						let cp = pos;
 						let ip_off = -1, ip_len = 0, prefix = 0;
 						while (cp < cend) {
@@ -219,7 +220,7 @@ function load_geoip_cidrs_by_tag(tags, need_v6) {
 							push(by_tag[cc].v6, join(':', parts) + '/' + prefix);
 						}
 					}
-					p = pos + flen;
+					p = fend;
 				} else if (wire === 0) {
 					rvar();
 					p = pos;
