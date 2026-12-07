@@ -9,7 +9,6 @@ import { mkstemp } from 'fs';
 export function urldecode(str) {
 	if (type(str) !== 'string')
 		return '';
-	str = replace(str, /\+/g, ' ');
 	return replace(str, /%([0-9A-Fa-f]{2})/g, (_, h) => chr(hex(h)));
 };
 
@@ -73,8 +72,8 @@ export function executeCommand(...args) {
 	outfd.seek(0);
 	errfd.seek(0);
 
-	const stdout = outfd.read(1024 * 512) ?? '';
-	const stderr = errfd.read(1024 * 512) ?? '';
+	const stdout = outfd.read('all') ?? '';
+	const stderr = errfd.read('all') ?? '';
 
 	outfd.close();
 	errfd.close();
@@ -160,7 +159,7 @@ export function removeBlankAttrs(res) {
 
 export function validateHostname(hostname) {
 	return (match(hostname, /^[a-zA-Z0-9_]+$/) != null ||
-		(match(hostname, /^[a-zA-Z0-9_][a-zA-Z0-9_%-.]*[a-zA-Z0-9]$/) &&
+		(match(hostname, /^[a-zA-Z0-9_][a-zA-Z0-9_%.-]*[a-zA-Z0-9]$/) &&
 			match(hostname, /[^0-9.]/)));
 };
 
@@ -202,7 +201,7 @@ export function parseURL(url) {
 
 	objurl.href = url;
 
-	url = replace(url, /#(.+)$/, (_, val) => {
+	url = replace(url, /#(.*)$/, (_, val) => {
 		objurl.hash = val;
 		return '';
 	});
@@ -212,14 +211,14 @@ export function parseURL(url) {
 		return '';
 	});
 
-	url = replace(url, /\?(.+)/, (_, val) => {
+	url = replace(url, /\?(.*)$/, (_, val) => {
 		objurl.search = val;
 		objurl.searchParams = urldecode_params(val);
 		return '';
 	});
 
 	url = replace(url, /^\/\/([^\/]+)/, (_, val) => {
-		val = replace(val, /^([^@]+)@/, (_, val) => {
+		val = replace(val, /^(.+)@/, (_, val) => {
 			objurl.userinfo = val;
 			return '';
 		});

@@ -7,9 +7,85 @@ local cjson = require "cjson"
 
 local M = {}
 
+math.randomseed(os.time() + (ngx and ngx.worker and ngx.worker.pid and ngx.worker.pid() or 0))
+
 local function trim(s)
     if type(s) ~= "string" then return "" end
     return (s:gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+local function valid_sid(id)
+    return type(id) == "string" and id:match("^[A-Za-z0-9_]+$") ~= nil
+end
+
+local function norm_bool(v, def)
+    if v == nil then return def or "0" end
+    if v == true or v == "1" or v == 1 or v == "true" then return "1" end
+    return "0"
+end
+
+local function gen_unique_id(c, prefix)
+    for _ = 1, 16 do
+        local id = prefix .. string.format("%04x%04x", os.time() % 65536, math.random(0, 65535))
+        if not c:get("homeproxy", id) then
+            return id
+        end
+    end
+    return prefix .. tostring(os.time()) .. "_" .. tostring(math.random(1000, 9999))
+end
+
+local function cleanup_node_refs(c, deleted_set)
+    if type(deleted_set) ~= "table" then return end
+    local raw_nodes = to_list(c:get("homeproxy", "config", "proxy_nodes"))
+    local kept = {}
+    for _, nid in ipairs(raw_nodes) do
+        if not deleted_set[nid] then
+            kept[#kept + 1] = nid
+        end
+    end
+    if #kept > 0 then
+        c:set("homeproxy", "config", "proxy_nodes", kept)
+    else
+        c:delete("homeproxy", "config", "proxy_nodes")
+    end
+
+    local main_node = c:get("homeproxy", "config", "main_node")
+    if main_node and deleted_set[main_node] then
+        if #kept > 0 then
+            c:set("homeproxy", "config", "main_node", kept[1])
+        else
+            c:delete("homeproxy", "config", "main_node")
+        end
+    end
+
+    local pm_node = c:get("homeproxy", "preset_main", "node")
+    if pm_node and deleted_set[pm_node] then
+        if #kept > 0 then
+            c:set("homeproxy", "preset_main", "node", kept[1])
+        else
+            c:delete("homeproxy", "preset_main", "node")
+        end
+    end
+
+    c:foreach("homeproxy", "node", function(s)
+        if s.dialer_proxy and deleted_set[s.dialer_proxy] then
+            c:delete("homeproxy", s[".name"], "dialer_proxy")
+        end
+    end)
+    c:foreach("homeproxy", "routing_rule", function(s)
+        if s.outbound and deleted_set[s.outbound] then
+            c:set("homeproxy", s[".name"], "outbound", "proxy-out")
+        end
+    end)
+    c:foreach("homeproxy", "lan_host", function(s)
+        if s.outbound and deleted_set[s.outbound] then
+            c:delete("homeproxy", s[".name"], "outbound")
+            c:delete("homeproxy", s[".name"], "outbound_global")
+            if s.mode == "outbound" then
+                c:set("homeproxy", s[".name"], "mode", "proxy")
+            end
+        end
+    end)
 end
 
 local function read_file(path, max_bytes)
@@ -36,38 +112,45 @@ local function to_list(v)
 end
 
 local function ubus_hp(method, params, timeout_ms)
-    local ok, res = pcall(function()
-        local conn = ubus_lib.connect(nil, timeout_ms or 30000)
-        if not conn then return nil, "ubus connect failed" end
-        local r, err = conn:call("luci.homeproxy", method, params or {})
-        pcall(function() conn:close() end)
-        return r, err
+    local conn = ubus_lib.connect(nil, timeout_ms or 30000)
+    if not conn then
+        return { ok = false, error = "ubus connect failed" }
+    end
+    local ok, res, err = pcall(function()
+        return conn:call("luci.homeproxy", method, params or {})
     end)
+    pcall(function() conn:close() end)
     if not ok or type(res) ~= "table" then
-        return { ok = false, error = tostring(res or "ubus call failed") }
+        return { ok = false, error = tostring((not ok and res) or err or "ubus call failed") }
     end
     return res
 end
 
 local function spawn_cmd(cmd, timeout_ms)
     if ngx and ngx.pipe and ngx.pipe.spawn then
-        local ok, proc = pcall(ngx.pipe.spawn, cmd)
+        local ok, proc = pcall(ngx.pipe.spawn, cmd, { merge_stderr = true })
         if ok and proc then
             local tm = timeout_ms or 30000
             pcall(function() proc:set_timeouts(tm, tm, tm, tm) end)
-            local out = proc:stdout_read_all() or ""
-            pcall(function() proc:wait() end)
-            return out
+            local out, rerr = proc:stdout_read_all()
+            if rerr == "timeout" then
+                pcall(function() proc:kill(9) end)
+                pcall(function() proc:wait() end)
+                return out or "", false, "timeout"
+            end
+            local w_ok, reason, status = proc:wait()
+            local succeeded = (w_ok and reason == "exit" and status == 0)
+            return out or "", succeeded, succeeded and nil or tostring(reason or "failed")
         end
     end
     local parts = {}
     for _, a in ipairs(cmd) do
         parts[#parts + 1] = "'" .. tostring(a):gsub("'", "'\\''") .. "'"
     end
-    local f = io.popen(table.concat(parts, " "))
+    local f = io.popen(table.concat(parts, " ") .. " 2>&1")
     local out = f and f:read("*a") or ""
     if f then f:close() end
-    return out
+    return out, true, nil
 end
 
 local function reload_bg()
@@ -184,6 +267,10 @@ local NODE_STR_FIELDS = {
 local NODE_LIST_FIELDS = {
     "tls_alpn", "hysteria_hopping_port", "wireguard_local_address", "wireguard_reserved"
 }
+
+local NODE_STR_SET, NODE_LIST_SET = {}, {}
+for _, f in ipairs(NODE_STR_FIELDS) do NODE_STR_SET[f] = true end
+for _, f in ipairs(NODE_LIST_FIELDS) do NODE_LIST_SET[f] = true end
 
 function M.get_status()
     return {
@@ -337,12 +424,18 @@ function M.get_all()
 end
 
 function M.save_basic(params)
+    params = type(params) == "table" and params or {}
     local c = uci.cursor()
     if params.ipv6_support ~= nil then
-        c:set("homeproxy", "config", "ipv6_support", tostring(params.ipv6_support))
+        c:set("homeproxy", "config", "ipv6_support", norm_bool(params.ipv6_support, "0"))
     end
     if type(params.proxy_nodes) == "table" then
-        local clean = to_list(params.proxy_nodes)
+        local clean = {}
+        for _, nid in ipairs(to_list(params.proxy_nodes)) do
+            if valid_sid(nid) and c:get("homeproxy", nid) == "node" then
+                clean[#clean + 1] = nid
+            end
+        end
         if #clean > 0 then
             c:set("homeproxy", "config", "proxy_nodes", clean)
             c:set("homeproxy", "config", "main_node", clean[1])
@@ -352,6 +445,9 @@ function M.save_basic(params)
         else
             c:delete("homeproxy", "config", "proxy_nodes")
             c:delete("homeproxy", "config", "main_node")
+            if c:get("homeproxy", "preset_main") then
+                c:delete("homeproxy", "preset_main", "node")
+            end
         end
     end
     if params.balancer_strategy ~= nil then
@@ -380,14 +476,17 @@ function M.save_basic(params)
 end
 
 function M.service_action(params)
+    params = type(params) == "table" and params or {}
     return ubus_hp("service_action", { action = params.action })
 end
 
 function M.set_mode(params)
+    params = type(params) == "table" and params or {}
     return ubus_hp("set_mode", { mode = params.mode })
 end
 
 function M.preset_apply(params)
+    params = type(params) == "table" and params or {}
     return ubus_hp("preset_apply", {
         preset = params.preset,
         node = params.node or "-",
@@ -396,14 +495,17 @@ function M.preset_apply(params)
 end
 
 function M.set_main_node(params)
+    params = type(params) == "table" and params or {}
     return ubus_hp("set_main_node", { node = params.node, reload = "1" })
 end
 
 function M.res_update(params)
+    params = type(params) == "table" and params or {}
     return ubus_hp("resources_update", { type = params.type, lang = params.lang or "" }, 60000)
 end
 
 function M.latency_check(params)
+    params = type(params) == "table" and params or {}
     return ubus_hp("latency_check", { site = params.site }, 10000)
 end
 
@@ -412,14 +514,17 @@ function M.egress_ip()
 end
 
 function M.node_tcping(params)
+    params = type(params) == "table" and params or {}
     return ubus_hp("node_tcping", { node = params.node }, 8000)
 end
 
 function M.geo_lookup(params)
+    params = type(params) == "table" and params or {}
     return ubus_hp("geo_lookup", { query = params.query, action = params.action or "match" }, 15000)
 end
 
 function M.xray_generator(params)
+    params = type(params) == "table" and params or {}
     return ubus_hp("xray_generator", { type = params.type, params = params.params or "" }, 10000)
 end
 
@@ -428,17 +533,23 @@ function M.conntrack_flush()
 end
 
 function M.bind_dhcp_lease(params)
+    params = type(params) == "table" and params or {}
     return ubus_hp("bind_dhcp_lease", { mac = params.mac, ip = params.ip, name = params.name or "" })
 end
 
 function M.save_subscription(params)
+    params = type(params) == "table" and params or {}
+    local hr = tonumber(params.auto_update_time or 2)
+    if not hr or hr < 0 or hr > 23 or hr ~= math.floor(hr) then
+        return { ok = false, error = "invalid auto_update_time (0-23)" }
+    end
     local c = uci.cursor()
     if not c:get("homeproxy", "subscription") then
         c:set("homeproxy", "subscription", "homeproxy")
     end
-    c:set("homeproxy", "subscription", "auto_update", tostring(params.auto_update or "0"))
-    c:set("homeproxy", "subscription", "auto_update_time", tostring(params.auto_update_time or "2"))
-    c:set("homeproxy", "subscription", "update_via_proxy", tostring(params.update_via_proxy or "0"))
+    c:set("homeproxy", "subscription", "auto_update", norm_bool(params.auto_update, "0"))
+    c:set("homeproxy", "subscription", "auto_update_time", tostring(hr))
+    c:set("homeproxy", "subscription", "update_via_proxy", norm_bool(params.update_via_proxy, "0"))
     local urls = to_list(params.subscription_url)
     if #urls > 0 then c:set("homeproxy", "subscription", "subscription_url", urls) else c:delete("homeproxy", "subscription", "subscription_url") end
     c:set("homeproxy", "subscription", "filter_nodes", tostring(params.filter_nodes or "disabled"))
@@ -462,7 +573,10 @@ function M.save_subscription(params)
 end
 
 function M.update_subscriptions()
-    spawn_cmd({ "/etc/homeproxy/scripts/update_subscriptions.uc" }, 60000)
+    local _, ok, err = spawn_cmd({ "/etc/homeproxy/scripts/update_subscriptions.uc" }, 60000)
+    if not ok then
+        return { ok = false, error = err or "subscription update failed" }
+    end
     return { ok = true }
 end
 
@@ -470,26 +584,36 @@ function M.remove_sub_nodes()
     local c = uci.cursor()
     local removed = 0
     local to_del = {}
+    local deleted_set = {}
     c:foreach("homeproxy", "node", function(s)
         if s.grouphash and s.grouphash ~= "" then
             to_del[#to_del + 1] = s[".name"]
+            deleted_set[s[".name"]] = true
         end
     end)
     for _, id in ipairs(to_del) do
         c:delete("homeproxy", id)
         removed = removed + 1
     end
+    cleanup_node_refs(c, deleted_set)
     c:commit("homeproxy")
     reload_bg()
     return { ok = true, removed = removed }
 end
 
 function M.save_node(params)
+    params = type(params) == "table" and params or {}
     local c = uci.cursor()
     local is_new = (not params.id or trim(params.id) == "")
-    local id = is_new and ("node_" .. string.format("%04x%04x", os.time() % 65536, math.random(0, 65535))) or trim(params.id)
+    local id
     if is_new then
+        id = gen_unique_id(c, "node_")
         c:set("homeproxy", id, "node")
+    else
+        id = trim(params.id)
+        if not valid_sid(id) or c:get("homeproxy", id) ~= "node" then
+            return { ok = false, error = "invalid node id" }
+        end
     end
     for _, f in ipairs(NODE_STR_FIELDS) do
         local v = params[f]
@@ -511,6 +635,7 @@ function M.save_node(params)
 end
 
 function M.import_links(params)
+    params = type(params) == "table" and params or {}
     local items = params.nodes
     if type(items) ~= "table" or #items == 0 then
         return { ok = false, error = "no valid nodes" }
@@ -520,15 +645,25 @@ function M.import_links(params)
     local count = 0
     for _, n in ipairs(items) do
         if type(n) == "table" and n.type and n.address and n.port then
-            local sid = (n.id and trim(n.id) ~= "") and trim(n.id) or ("node_" .. string.format("%04x%04x", (os.time() + count) % 65536, math.random(0, 65535)))
+            local req_sid = (type(n.id) == "string") and trim(n.id) or ""
+            local sid
+            if valid_sid(req_sid) then
+                local existing = c:get("homeproxy", req_sid)
+                if not existing or existing == "node" then
+                    sid = req_sid
+                end
+            end
+            if not sid then
+                sid = gen_unique_id(c, "node_")
+            end
             c:set("homeproxy", sid, "node")
             for k, v in pairs(n) do
-                if k ~= "id" and v ~= nil and v ~= "" and v ~= cjson.null then
-                    if type(v) == "table" then
+                if v ~= nil and v ~= "" and v ~= cjson.null then
+                    if NODE_LIST_SET[k] then
                         local arr = to_list(v)
                         if #arr > 0 then c:set("homeproxy", sid, k, arr) end
-                    else
-                        c:set("homeproxy", sid, k, tostring(v))
+                    elseif NODE_STR_SET[k] then
+                        c:set("homeproxy", sid, k, trim(tostring(v)))
                     end
                 end
             end
@@ -543,21 +678,27 @@ function M.import_links(params)
 end
 
 function M.delete_node(params)
+    params = type(params) == "table" and params or {}
     local id = trim(params.id or "")
-    if id == "" then return { ok = false, error = "missing id" } end
+    if not valid_sid(id) then return { ok = false, error = "invalid id" } end
     local c = uci.cursor()
+    if c:get("homeproxy", id) ~= "node" then
+        return { ok = false, error = "node not found" }
+    end
     c:delete("homeproxy", id)
+    cleanup_node_refs(c, { [id] = true })
     c:commit("homeproxy")
     reload_bg()
     return { ok = true }
 end
 
 function M.save_dns_adv(params)
+    params = type(params) == "table" and params or {}
     local c = uci.cursor()
     if not c:get("homeproxy", "dns") then c:set("homeproxy", "dns", "homeproxy") end
     if not c:get("homeproxy", "routing") then c:set("homeproxy", "routing", "homeproxy") end
 
-    if params.dns_redirect ~= nil then c:set("homeproxy", "infra", "dns_redirect", tostring(params.dns_redirect)) end
+    if params.dns_redirect ~= nil then c:set("homeproxy", "infra", "dns_redirect", norm_bool(params.dns_redirect, "1")) end
     if params.direct_dns ~= nil then
         local sp = parse_dns_spec(params.direct_dns, "udp", "local", nil, nil)
         local lbl = (sp.server == "local") and "Direct DNS (WAN ISP)" or ("Direct DNS (" .. sp.server .. ")")
@@ -568,7 +709,7 @@ function M.save_dns_adv(params)
         local lbl = (sp.server == "1.1.1.1" and sp.type == "https") and "Proxy DoH (Cloudflare)" or ("Proxy DNS (" .. sp.server .. ")")
         upsert_dns(c, "preset_dns_proxy", sp, lbl, "proxy-out")
     end
-    if params.fallback_dns ~= nil then
+    if params.fallback_dns ~= nil and trim(tostring(params.fallback_dns)) ~= "" then
         local sp = parse_dns_spec(params.fallback_dns, "https", "8.8.8.8", nil, "/dns-query")
         local lbl = (sp.server == "local") and "Fallback DNS (WAN ISP · ECS)" or ("Fallback DNS (" .. sp.server .. " · ECS)")
         upsert_dns(c, "preset_dns_fallback", sp, lbl, "auto")
@@ -620,24 +761,35 @@ function M.save_dns_adv(params)
 end
 
 function M.toggle_rule(params)
+    params = type(params) == "table" and params or {}
     local id = trim(params.id or "")
-    if id == "" then return { ok = false, error = "missing id" } end
+    if not valid_sid(id) then return { ok = false, error = "invalid id" } end
     local c = uci.cursor()
-    c:set("homeproxy", id, "enabled", tostring(params.enabled or "0"))
+    if c:get("homeproxy", id) ~= "routing_rule" then
+        return { ok = false, error = "rule not found" }
+    end
+    c:set("homeproxy", id, "enabled", norm_bool(params.enabled, "0"))
     c:commit("homeproxy")
     reload_bg()
     return { ok = true }
 end
 
 function M.save_rule(params)
+    params = type(params) == "table" and params or {}
     local c = uci.cursor()
     local is_new = (not params.id or trim(params.id) == "")
-    local id = is_new and ("rule_" .. string.format("%04x%04x", os.time() % 65536, math.random(0, 65535))) or trim(params.id)
+    local id
     if is_new then
+        id = gen_unique_id(c, "rule_")
         c:set("homeproxy", id, "routing_rule")
+    else
+        id = trim(params.id)
+        if not valid_sid(id) or c:get("homeproxy", id) ~= "routing_rule" then
+            return { ok = false, error = "invalid rule id" }
+        end
     end
     c:set("homeproxy", id, "label", trim(params.label or id))
-    c:set("homeproxy", id, "enabled", tostring(params.enabled or "1"))
+    c:set("homeproxy", id, "enabled", norm_bool(params.enabled, "1"))
     c:set("homeproxy", id, "engine", tostring(params.engine or "xray"))
     local out = tostring(params.outbound or "proxy-out")
     if out == "block-out" then
@@ -689,11 +841,15 @@ function M.save_rule(params)
 end
 
 function M.delete_rule(params)
+    params = type(params) == "table" and params or {}
     local id = trim(params.id or "")
-    if id == "" or id:match("^rule_nft_") or id:match("^rule_xray_") then
+    if not valid_sid(id) or id:match("^rule_nft_") or id:match("^rule_xray_") then
         return { ok = false, error = "preset rules cannot be deleted" }
     end
     local c = uci.cursor()
+    if c:get("homeproxy", id) ~= "routing_rule" then
+        return { ok = false, error = "rule not found" }
+    end
     c:delete("homeproxy", id)
     c:commit("homeproxy")
     reload_bg()
@@ -701,6 +857,7 @@ function M.delete_rule(params)
 end
 
 function M.save_control(params)
+    params = type(params) == "table" and params or {}
     local c = uci.cursor()
     if not c:get("homeproxy", "control") then c:set("homeproxy", "control", "homeproxy") end
     if params.lan_proxy_mode ~= nil then c:set("homeproxy", "control", "lan_proxy_mode", tostring(params.lan_proxy_mode)) end
@@ -717,17 +874,26 @@ function M.save_control(params)
 end
 
 function M.save_lan_host(params)
+    params = type(params) == "table" and params or {}
     local c = uci.cursor()
     local target = trim(params.target or "")
     if target == "" then return { ok = false, error = "target required" } end
-    local id = (params.id and trim(params.id) ~= "") and trim(params.id) or c:add("homeproxy", "lan_host")
+    local id
+    if params.id and trim(params.id) ~= "" then
+        id = trim(params.id)
+        if not valid_sid(id) or c:get("homeproxy", id) ~= "lan_host" then
+            return { ok = false, error = "invalid lan_host id" }
+        end
+    else
+        id = c:add("homeproxy", "lan_host")
+    end
     c:set("homeproxy", id, "label", trim(params.label or ""))
-    c:set("homeproxy", id, "enabled", tostring(params.enabled or "1"))
+    c:set("homeproxy", id, "enabled", norm_bool(params.enabled, "1"))
     c:set("homeproxy", id, "target", target)
     c:set("homeproxy", id, "mode", tostring(params.mode or "proxy"))
     if params.mode == "outbound" and params.outbound and trim(params.outbound) ~= "" then
         c:set("homeproxy", id, "outbound", trim(params.outbound))
-        c:set("homeproxy", id, "outbound_global", tostring(params.outbound_global or "0"))
+        c:set("homeproxy", id, "outbound_global", norm_bool(params.outbound_global, "0"))
     else
         c:delete("homeproxy", id, "outbound")
         c:delete("homeproxy", id, "outbound_global")
@@ -738,19 +904,27 @@ function M.save_lan_host(params)
 end
 
 function M.toggle_lan_host(params)
+    params = type(params) == "table" and params or {}
     local id = trim(params.id or "")
-    if id == "" then return { ok = false, error = "missing id" } end
+    if not valid_sid(id) then return { ok = false, error = "invalid id" } end
     local c = uci.cursor()
-    c:set("homeproxy", id, "enabled", tostring(params.enabled or "0"))
+    if c:get("homeproxy", id) ~= "lan_host" then
+        return { ok = false, error = "lan_host not found" }
+    end
+    c:set("homeproxy", id, "enabled", norm_bool(params.enabled, "0"))
     c:commit("homeproxy")
     reload_bg()
     return { ok = true }
 end
 
 function M.delete_lan_host(params)
+    params = type(params) == "table" and params or {}
     local id = trim(params.id or "")
-    if id == "" then return { ok = false, error = "missing id" } end
+    if not valid_sid(id) then return { ok = false, error = "invalid id" } end
     local c = uci.cursor()
+    if c:get("homeproxy", id) ~= "lan_host" then
+        return { ok = false, error = "lan_host not found" }
+    end
     c:delete("homeproxy", id)
     c:commit("homeproxy")
     reload_bg()
@@ -758,12 +932,14 @@ function M.delete_lan_host(params)
 end
 
 function M.get_logs(params)
+    params = type(params) == "table" and params or {}
     local kind = (params.type == "homeproxy") and "homeproxy" or "xray-c"
     local txt = read_file("/var/run/homeproxy/" .. kind .. ".log", 65536)
     return { ok = true, content = txt }
 end
 
 function M.clean_log(params)
+    params = type(params) == "table" and params or {}
     return ubus_hp("log_clean", { type = (params.type == "homeproxy") and "homeproxy" or "xray-c" })
 end
 

@@ -50,9 +50,11 @@ function filter_check(name) {
 
 	let ret = false;
 	for (let i in filter_keywords) {
-		const patten = regexp(i);
-		if (match(name, patten))
-			ret = true;
+		try {
+			const patten = regexp(i);
+			if (match(name, patten))
+				ret = true;
+		} catch (e) {}
 	}
 	if (filter_mode === 'whitelist')
 		ret = !ret;
@@ -66,15 +68,17 @@ const node_cache = {},
       node_result = [];
 
 const ubus = connect();
-const xray_features = ubus.call('luci.homeproxy', 'xray_get_features', {}) || { with_quic: true, with_utls: true };
+const xray_features = (ubus ? ubus.call('luci.homeproxy', 'xray_get_features', {}) : null) || { with_quic: true, with_utls: true };
 /* Common var end */
 
 /* Log */
-system(`mkdir -p ${RUN_DIR}`);
+system(['mkdir', '-p', RUN_DIR]);
 function log(...args) {
 	const logfile = open(`${RUN_DIR}/homeproxy.log`, 'a');
-	logfile.write(`${getTime()} [SUBSCRIBE] ${join(' ', args)}\n`);
-	logfile.close();
+	if (logfile) {
+		logfile.write(`${getTime()} [SUBSCRIBE] ${join(' ', args)}\n`);
+		logfile.close();
+	}
 }
 
 function service_action(action) {
@@ -99,7 +103,7 @@ function parse_uri(uri) {
 			};
 		}
 	} else if (type(uri) === 'string') {
-		uri = split(trim(uri), '://');
+		uri = split(trim(uri), '://', 2);
 
 		switch (uri[0]) {
 		case 'anytls':
@@ -137,7 +141,7 @@ function parse_uri(uri) {
 				password: url.username ? (
 					urldecode(url.username + (url.password ? (':' + url.password) : ''))
 				) : null,
-				hysteria_hopping_port: params.mport ? map(split(urldecode(params.mport), ','), (p) => replace(p, /-/g, ':')) : null,
+				hysteria_hopping_port: params.mport ? map(split(params.mport, ','), (p) => replace(p, /-/g, ':')) : null,
 				hysteria_obfs_type: params.obfs,
 				hysteria_obfs_password: params['obfs-password'],
 				tls: '1',
@@ -226,8 +230,8 @@ function parse_uri(uri) {
 				label: url.hash ? urldecode(url.hash) : null,
 				type: 'trojan',
 				address: url.hostname,
-				port: url.port,
-				password: urldecode(url.username),
+				port: url.port || '443',
+				password: url.username ? (urldecode(url.username) + (url.password ? (':' + urldecode(url.password)) : '')) : null,
 				transport: trojan_net,
 				tls: '1',
 				tls_sni: params.sni
@@ -237,18 +241,18 @@ function parse_uri(uri) {
 				config.grpc_servicename = params.serviceName;
 				break;
 			case 'httpupgrade':
-				config.httpupgrade_host = params.host ? urldecode(params.host) : null;
-				config.http_path = params.path ? urldecode(params.path) : null;
+				config.httpupgrade_host = params.host || null;
+				config.http_path = params.path || null;
 				break;
 			case 'xhttp':
 				config.xhttp_mode = params.mode || 'auto';
-				config.xhttp_host = params.host ? urldecode(params.host) : null;
-				config.xhttp_path = params.path ? urldecode(params.path) : null;
-				config.xhttp_extra = params.extra ? urldecode(params.extra) : null;
+				config.xhttp_host = params.host || null;
+				config.xhttp_path = params.path || null;
+				config.xhttp_extra = params.extra || null;
 				break;
 			case 'ws':
-				config.ws_host = params.host ? urldecode(params.host) : null;
-				config.ws_path = params.path ? urldecode(params.path) : null;
+				config.ws_host = params.host || null;
+				config.ws_path = params.path || null;
 				if (config.ws_path && match(config.ws_path, /\?ed=/)) {
 					config.websocket_early_data_header = 'Sec-WebSocket-Protocol';
 					config.websocket_early_data = split(config.ws_path, '?ed=')[1];
@@ -279,9 +283,9 @@ function parse_uri(uri) {
 				transport: vless_net,
 				tls: (params.security in ['tls', 'xtls', 'reality']) ? '1' : '0',
 				tls_sni: params.sni,
-				tls_alpn: params.alpn ? split(urldecode(params.alpn), ',') : null,
+				tls_alpn: params.alpn ? split(params.alpn, ',') : null,
 				tls_reality: (params.security === 'reality') ? '1' : '0',
-				tls_reality_public_key: params.pbk ? urldecode(params.pbk) : null,
+				tls_reality_public_key: params.pbk || null,
 				tls_reality_short_id: params.sid,
 				tls_utls: xray_features.with_utls ? (params.fp || ((params.security === 'reality') ? 'chrome' : null)) : null,
 				vless_flow: (params.security in ['tls', 'reality']) ? params.flow : null
@@ -291,18 +295,18 @@ function parse_uri(uri) {
 				config.grpc_servicename = params.serviceName;
 				break;
 			case 'httpupgrade':
-				config.httpupgrade_host = params.host ? urldecode(params.host) : null;
-				config.http_path = params.path ? urldecode(params.path) : null;
+				config.httpupgrade_host = params.host || null;
+				config.http_path = params.path || null;
 				break;
 			case 'xhttp':
 				config.xhttp_mode = params.mode || 'auto';
-				config.xhttp_host = params.host ? urldecode(params.host) : null;
-				config.xhttp_path = params.path ? urldecode(params.path) : null;
-				config.xhttp_extra = params.extra ? urldecode(params.extra) : null;
+				config.xhttp_host = params.host || null;
+				config.xhttp_path = params.path || null;
+				config.xhttp_extra = params.extra || null;
 				break;
 			case 'ws':
-				config.ws_host = params.host ? urldecode(params.host) : null;
-				config.ws_path = params.path ? urldecode(params.path) : null;
+				config.ws_host = params.host || null;
+				config.ws_path = params.path || null;
 				if (config.ws_path && match(config.ws_path, /\?ed=/)) {
 					config.websocket_early_data_header = 'Sec-WebSocket-Protocol';
 					config.websocket_early_data = split(config.ws_path, '?ed=')[1];
@@ -312,10 +316,11 @@ function parse_uri(uri) {
 			}
 
 			break;
-		case 'vmess':
+		case 'vmess': {
+			const vmess_scheme = uri[0];
 			/* "Lovely" shadowrocket format */
-			if (match(uri, /&/)) {
-				log(sprintf('Skipping unsupported %s format.', uri[0]));
+			if (match(uri[1] || '', /&/)) {
+				log(sprintf('Skipping unsupported %s format.', vmess_scheme));
 				return null;
 			}
 
@@ -323,22 +328,22 @@ function parse_uri(uri) {
 			try {
 				uri = json(decodeBase64Str(uri[1])) || {};
 			} catch(e) {
-				log(sprintf('Skipping unsupported %s format.', uri[0]));
+				log(sprintf('Skipping unsupported %s format.', vmess_scheme));
 				return null;
 			}
 
 			if (uri.v != '2') {
-				log(sprintf('Skipping unsupported %s format.', uri[0]));
+				log(sprintf('Skipping unsupported %s format.', vmess_scheme));
 				return null;
 			/* Unsupported transport in Xray 26.x */
 			} else if (uri.net in ['kcp', 'quic', 'h2', 'http']) {
-				log(sprintf('Skipping unsupported %s node (%s): %s.', uri[0], uri.net, uri.ps || uri.add));
+				log(sprintf('Skipping unsupported %s node (%s): %s.', vmess_scheme, uri.net, uri.ps || uri.add));
 				return null;
 			}
 
 			let vmess_net = (uri.net && uri.net !== 'tcp' && uri.net !== 'raw') ? ((uri.net === 'splithttp') ? 'xhttp' : uri.net) : null;
 			config = {
-				label: uri.ps ? urldecode(uri.ps) : null,
+				label: uri.ps ? ('' + uri.ps) : null,
 				type: 'vmess',
 				address: uri.add,
 				port: uri.port,
@@ -376,6 +381,7 @@ function parse_uri(uri) {
 
 			break;
 		}
+		}
 	}
 
 	if (!isEmpty(config)) {
@@ -397,12 +403,12 @@ function parse_clash_yaml_proxies(raw) {
 	let out = [];
 	for (let line in split(raw, /[\r\n]+/)) {
 		const t = trim(line);
-		const m = match(t, /^-\s*\{(.+)\}\s*$/);
+		const m = match(t, /^-[ \t]*\{(.+)\}[ \t]*$/);
 		if (!m)
 			continue;
 		let obj = {};
-		for (let kv in split(m[1], /,\s*/)) {
-			const pm = match(trim(kv), /^([A-Za-z0-9_-]+)\s*:\s*(.+)$/);
+		for (let kv in split(m[1], /,[ \t]*/)) {
+			const pm = match(trim(kv), /^([A-Za-z0-9_-]+)[ \t]*:[ \t]*(.+)$/);
 			if (!pm)
 				continue;
 			let val = trim(pm[2]);
@@ -411,10 +417,17 @@ function parse_clash_yaml_proxies(raw) {
 		}
 		if (isEmpty(obj.type) || isEmpty(obj.server) || isEmpty(obj.port))
 			continue;
+		const clean_addr = replace('' + obj.server, /\[|\]/g, '');
+		if (!validation('host', clean_addr) || !validation('port', '' + obj.port))
+			continue;
+		const net_raw = !isEmpty(obj.network) ? lc(obj.network) : '';
+		if (net_raw in ['kcp', 'quic', 'h2', 'http'])
+			continue;
+		const norm_net = (net_raw && net_raw !== 'tcp' && net_raw !== 'raw') ? ((net_raw === 'splithttp') ? 'xhttp' : net_raw) : null;
 		let cfg = {
-			label: obj.name || `${obj.server}:${obj.port}`,
-			address: obj.server,
-			port: obj.port
+			label: obj.name || `${clean_addr}:${obj.port}`,
+			address: clean_addr,
+			port: '' + obj.port
 		};
 		switch (lc(obj.type)) {
 		case 'ss':
@@ -427,6 +440,8 @@ function parse_clash_yaml_proxies(raw) {
 			cfg.password = obj.password;
 			cfg.tls = '1';
 			cfg.tls_sni = obj.sni || obj.servername || null;
+			if (norm_net)
+				cfg.transport = norm_net;
 			break;
 		case 'vmess':
 			cfg.type = 'vmess';
@@ -434,8 +449,8 @@ function parse_clash_yaml_proxies(raw) {
 			cfg.vmess_encrypt = obj.cipher || 'auto';
 			cfg.tls = (obj.tls === 'true') ? '1' : '0';
 			cfg.tls_sni = obj.servername || obj.sni || null;
-			if (!isEmpty(obj.network) && obj.network !== 'tcp')
-				cfg.transport = obj.network;
+			if (norm_net)
+				cfg.transport = norm_net;
 			break;
 		case 'vless':
 			cfg.type = 'vless';
@@ -443,8 +458,8 @@ function parse_clash_yaml_proxies(raw) {
 			cfg.vless_flow = obj.flow || null;
 			cfg.tls = (obj.tls === 'true') ? '1' : '0';
 			cfg.tls_sni = obj.servername || obj.sni || null;
-			if (!isEmpty(obj.network) && obj.network !== 'tcp')
-				cfg.transport = obj.network;
+			if (norm_net)
+				cfg.transport = norm_net;
 			break;
 		case 'hysteria2':
 			cfg.type = 'hysteria2';
@@ -560,13 +575,14 @@ function main() {
 			uci.delete(uciconfig, cfg['.name']);
 			removed++;
 
-			log(sprintf('Removing node: %s.', cfg.label || cfg['name']));
+			log(sprintf('Removing node: %s.', cfg.label || cfg['.name']));
 		} else {
 			map(keys(cfg), (v) => {
-				if (v in PRESERVED_NODE_FIELDS)
+				if (v in PRESERVED_NODE_FIELDS || substr(v, 0, 1) === '.')
 					return;
-				if (v in node_cache[cfg.grouphash][cfg['.name']])
-					uci.set(uciconfig, cfg['.name'], v, node_cache[cfg.grouphash][cfg['.name']][v]);
+				const new_val = node_cache[cfg.grouphash][cfg['.name']][v];
+				if (v in node_cache[cfg.grouphash][cfg['.name']] && new_val !== null)
+					uci.set(uciconfig, cfg['.name'], v, new_val);
 				else
 					uci.delete(uciconfig, cfg['.name'], v);
 			});

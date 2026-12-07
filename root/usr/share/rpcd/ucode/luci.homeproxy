@@ -133,16 +133,27 @@ const methods = {
 				const beg = priv ? /^-----BEGIN (RSA|EC) PRIVATE KEY-----$/ : /^-----BEGIN CERTIFICATE-----$/,
 				      end = priv ? /^-----END (RSA|EC) PRIVATE KEY-----$/ : /^-----END CERTIFICATE-----$/,
 				      lines = filter(split(replace(trim(filecontent), /\r\n?/g, '\n'), '\n'), (l) => length(l) > 0);
-				let start = false, i;
+				let in_block = false, blocks = 0, valid_pem = true;
 
-				for (i = 0; i < length(lines); i++) {
-					if (match(lines[i], beg))
-						start = true;
-					else if (start && !b64dec(lines[i]) && length(lines[i]) !== 64)
+				for (let i = 0; i < length(lines); i++) {
+					const l = lines[i];
+					if (!in_block) {
+						if (match(l, beg)) {
+							in_block = true;
+						} else {
+							valid_pem = false;
+							break;
+						}
+					} else if (match(l, end)) {
+						in_block = false;
+						blocks++;
+					} else if (!match(l, /^[A-Za-z0-9+\/=]+$/) || !b64dec(l)) {
+						valid_pem = false;
 						break;
+					}
 				}
 
-				if (!start || i < length(lines) - 1 || !match(lines[i], end)) {
+				if (!valid_pem || in_block || blocks === 0) {
 					system(`rm -f ${tmpcert}`);
 					return { result: false, error: 'this does not look like a correct PEM file' };
 				}
@@ -243,7 +254,7 @@ const methods = {
 
 			const meminfo = readfile('/proc/meminfo');
 			if (meminfo) {
-				const mm = match(meminfo, /MemTotal:\s+([0-9]+)\s+kB/);
+				const mm = match(meminfo, /MemTotal:[ \t]+([0-9]+)[ \t]+kB/);
 				if (mm)
 					features.mem_total_mb = int(int(mm[1]) / 1024);
 			}
@@ -277,7 +288,7 @@ const methods = {
 	resources_update: {
 		args: { type: 'type', lang: 'lang' },
 		call: function(req) {
-			if (!req.args?.type)
+			if (!(req.args?.type in ['geoip', 'geosite']))
 				return { status: 255, error: 'illegal type' };
 			const was_forced = get_mode_status().forced_global;
 			const rtype = shellquote(req.args?.type);
@@ -311,7 +322,8 @@ const methods = {
 		call: function() {
 			const uci = cursor();
 			uci.load('homeproxy');
-			const http_port = uci.get('homeproxy', 'infra', 'http_port') || '5334';
+			const raw_port = int(uci.get('homeproxy', 'infra', 'http_port'));
+			const http_port = (raw_port >= 1 && raw_port <= 65535) ? raw_port : 5334;
 			const proxy_arg = `-x http://127.0.0.1:${http_port}`;
 
 			let raw = '';
@@ -401,7 +413,7 @@ const methods = {
 
 			const uci = cursor();
 			uci.load('homeproxy');
-			if (!uci.get('homeproxy', node))
+			if (uci.get('homeproxy', node) !== 'node')
 				return { result: false, error: 'node not found' };
 
 			if (!uci.get('homeproxy', 'config'))
@@ -469,15 +481,15 @@ const methods = {
 			if (fd) {
 				const raw = trim(fd.read('all') || '');
 				fd.close();
-				const first = split(raw, /\s+/)[0];
+				const first = split(raw, /[ \t\r\n]+/)[0];
 				pid = int(first) || 0;
 			}
 			if (pid > 0) {
 				const st = readfile(`/proc/${pid}/status`) || '';
-				const m_rss = match(st, /VmRSS:\s+([0-9]+)\s+kB/);
+				const m_rss = match(st, /VmRSS:[ \t]+([0-9]+)[ \t]+kB/);
 				if (m_rss)
 					rss_mb = int((int(m_rss[1]) + 512) / 1024);
-				const m_uid = match(st, /Uid:\s+([0-9]+)/);
+				const m_uid = match(st, /Uid:[ \t]+([0-9]+)/);
 				if (m_uid) {
 					const uid = int(m_uid[1]);
 					user = (uid === 0) ? 'root' : ((uid === 533) ? 'homeproxy' : `uid:${uid}`);
@@ -756,7 +768,8 @@ const methods = {
 
 				let proxy_srv = null, proxy_ips = null;
 				if (act === 'all' || act === 'proxy_dns') {
-					const http_port = uci.get('homeproxy', 'infra', 'http_port') || '5334';
+					const raw_port = int(uci.get('homeproxy', 'infra', 'http_port'));
+					const http_port = (raw_port >= 1 && raw_port <= 65535) ? raw_port : 5334;
 					proxy_srv = '1.1.1.1';
 					proxy_ips = [];
 					const pp = popen(`curl -fsSL --max-time 4 -x http://127.0.0.1:${http_port} -H 'Accept: application/dns-json' ${shellquote('https://1.1.1.1/dns-query?name=' + q + '&type=A')} 2>/dev/null`, 'r');
@@ -844,7 +857,7 @@ const methods = {
 			for (let u in all_urls) {
 				const dest = `${HP_DIR}/ruleset/sub_${md5(u)}.list`;
 				const tmp = `${dest}.tmp`;
-				const rc = system(`curl -fsSL --max-time 15 -o ${shellquote(tmp)} ${shellquote(u)} >/dev/null 2>&1`);
+				const rc = system(`curl -fsSL --proto '=http,https' --proto-redir '=http,https' --max-filesize 5242880 --max-time 15 -o ${shellquote(tmp)} ${shellquote(u)} >/dev/null 2>&1`);
 				if (rc === 0 && stat(tmp)?.size > 0) {
 					system(`mv -f ${shellquote(tmp)} ${shellquote(dest)}`);
 					updated++;

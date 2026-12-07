@@ -208,7 +208,12 @@ const dashboardCss = `
 function parseShareLink(uri, features) {
 	let config, url, params;
 
-	uri = uri.split('://');
+	try {
+	uri = String(uri || '').trim();
+	const sepIdx = uri.indexOf('://');
+	if (sepIdx <= 0)
+		return null;
+	uri = [uri.slice(0, sepIdx), uri.slice(sepIdx + 3)];
 	if (uri[0] && uri[1]) {
 		switch (uri[0]) {
 		case 'anytls':
@@ -217,13 +222,13 @@ function parseShareLink(uri, features) {
 			return null;
 		case 'http':
 		case 'https':
-			url = new URL('http://' + uri[1]);
+			url = new URL(uri[0] + '://' + uri[1]);
 
 			config = {
 				label: url.hash ? decodeURIComponent(url.hash.slice(1)) : null,
 				type: 'http',
 				address: url.hostname,
-				port: url.port || '80',
+				port: url.port || ((uri[0] === 'https') ? '443' : '80'),
 				username: url.username ? decodeURIComponent(url.username) : null,
 				password: url.password ? decodeURIComponent(url.password) : null,
 				tls: (uri[0] === 'https') ? '1' : '0'
@@ -432,7 +437,7 @@ function parseShareLink(uri, features) {
 
 			break;
 		case 'vmess':
-			if (uri.includes('&'))
+			if (uri[1].includes('&'))
 				return null;
 
 			uri = JSON.parse(hp.decodeBase64Str(uri[1]));
@@ -495,6 +500,9 @@ function parseShareLink(uri, features) {
 	}
 
 	return config;
+	} catch (e) {
+		return null;
+	}
 }
 
 function encodeBase64Utf8(str) {
@@ -1329,7 +1337,7 @@ function buildDashboard(ucidata, features, proxyNodes, modeStatus) {
 
 	let lowMemHint = (features.mem_total_mb && features.mem_total_mb <= 128)
 		? E('div', { 'class': 'hp-card-sub', 'style': 'color:#bf8700;' },
-			_('Low RAM (%d MB): recommend setting GOMEMLIMIT (e.g. 48MiB) in Routing → Advanced.').format(features.mem_total_mb))
+			_('Low RAM (%d MB): GOMEMLIMIT is automatically configured (48MiB) to prevent OOM.').format(features.mem_total_mb))
 		: null;
 
 	let card1 = E('div', { 'class': 'hp-card', 'style': 'display:flex; flex-direction:row; justify-content:space-between; align-items:center; gap:12px;' }, [
@@ -1781,11 +1789,19 @@ return view.extend({
 
 		/* Cache subscription information */
 		let subinfo = [];
-		for (let suburl of (uci.get(data[0], 'subscription', 'subscription_url') || [])) {
-			const url = new URL(suburl);
-			const urlhash = hp.calcStringMD5(suburl.replace(/#.*$/, ''));
-			const title = url.hash ? decodeURIComponent(url.hash.slice(1)) : url.hostname;
-			subinfo.push({ 'hash': urlhash, 'title': title, 'url': suburl });
+		let rawSubUrls = uci.get(data[0], 'subscription', 'subscription_url');
+		let subUrlList = Array.isArray(rawSubUrls) ? rawSubUrls : (rawSubUrls ? [rawSubUrls] : []);
+		for (let suburl of subUrlList) {
+			try {
+				const url = new URL(suburl);
+				const urlhash = hp.calcStringMD5(suburl.replace(/#.*$/, ''));
+				let title = url.hostname;
+				try {
+					if (url.hash)
+						title = decodeURIComponent(url.hash.slice(1));
+				} catch (e) {}
+				subinfo.push({ 'hash': urlhash, 'title': title, 'url': suburl });
+			} catch (e) {}
 		}
 
 		m = new form.Map('homeproxy');
@@ -1898,15 +1914,28 @@ return view.extend({
 								if (idx >= btns.length)
 									return Promise.resolve();
 								let b = btns[idx++];
-								let p = Promise.resolve(b.click());
-								return new Promise((r) => setTimeout(r, 140)).then(() => {
+								let sid = b.getAttribute('data-hp-tcping');
+								b.disabled = true;
+								b.textContent = '...';
+								return hp_ui.callNodeTcping(sid).then((res) => {
+									if (res && res.ok) {
+										b.textContent = `${res.ms} ms`;
+										b.style.color = (res.ms < 150) ? '#2da44e' : (res.ms < 300 ? '#bf8700' : '#cf222e');
+									} else {
+										b.textContent = _('Timeout');
+										b.style.color = '#cf222e';
+									}
+								}).catch(() => {
+									b.textContent = _('Err');
+									b.style.color = '#cf222e';
+								}).finally(() => {
+									b.disabled = false;
 									done++;
 									batchBtn.textContent = `${done}/${btns.length}`;
-									return worker();
-								});
+								}).then(() => worker());
 							};
 							let workers = [];
-							for (let w = 0; w < 6; w++)
+							for (let w = 0; w < 3; w++)
 								workers.push(worker());
 							Promise.all(workers).finally(() => {
 								setTimeout(() => {
@@ -1986,8 +2015,8 @@ return view.extend({
 					E('button', {
 						class: 'btn cbi-button-action',
 						click: ui.createHandlerFn(this, () => {
-							let input_links = textarea.getValue().trim().split('\n');
-							if (input_links && input_links[0]) {
+							let input_links = textarea.getValue().trim().split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+							if (input_links.length) {
 								input_links = input_links.reduce((pre, cur) =>
 									(!pre.includes(cur) && pre.push(cur), pre), []);
 
@@ -1999,8 +2028,8 @@ return view.extend({
 										if (['vless', 'vmess'].includes(config.type))
 											config.packet_encoding = packet_encoding;
 
-										let nameHash = hp.calcStringMD5(config.label);
-										let sid = uci.add(data[0], 'node', nameHash);
+										let linkHash = hp.calcStringMD5(l);
+										let sid = uci.add(data[0], 'node', linkHash);
 										Object.keys(config).forEach((k) => {
 											uci.set(data[0], sid, k, config[k]);
 										});
@@ -2223,7 +2252,20 @@ return view.extend({
 			for (let id of subnodes)
 				uci.remove(data[0], id);
 
-			let hasEnabledRoutingNode = false;
+			let rawProxyNodes = uci.get(data[0], 'config', 'proxy_nodes');
+			let keptProxyNodes = (Array.isArray(rawProxyNodes) ? rawProxyNodes : (rawProxyNodes ? [rawProxyNodes] : []))
+				.filter((n) => n && !subnodes.includes(n));
+			if (keptProxyNodes.length) {
+				uci.set(data[0], 'config', 'proxy_nodes', keptProxyNodes);
+				uci.set(data[0], 'config', 'main_node', keptProxyNodes[0]);
+			} else {
+				uci.unset(data[0], 'config', 'proxy_nodes');
+				let curMain = uci.get(data[0], 'config', 'main_node');
+				if (curMain && subnodes.includes(curMain))
+					uci.unset(data[0], 'config', 'main_node');
+			}
+
+			let hasEnabledRoutingNode = keptProxyNodes.length > 0 || (uci.get(data[0], 'config', 'main_node') && !subnodes.includes(uci.get(data[0], 'config', 'main_node')));
 			uci.sections(data[0], 'routing_node', (rn) => {
 				if (rn.node === 'urltest' && Array.isArray(rn.urltest_nodes)) {
 					let kept = rn.urltest_nodes.filter((n) => !subnodes.includes(n));
@@ -2248,7 +2290,7 @@ return view.extend({
 			this.inputtitle = _('%s nodes removed').format(subnodes.length);
 			this.readonly = true;
 
-			return this.map.save(null, true);
+			return uci.save().then(() => uci.apply()).then(() => { location.reload(); });
 		};
 		/* Subscriptions settings end */
 

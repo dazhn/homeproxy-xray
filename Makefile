@@ -11,7 +11,9 @@ LUCI_DEPENDS:= \
 	+firewall4 \
 	+kmod-nft-tproxy \
 	+ucode-mod-digest \
-	+ucode-mod-socket
+	+ucode-mod-socket \
+	+curl \
+	+ca-bundle
 
 PKG_NAME:=luci-app-homeproxy-xray
 PKG_VERSION:=2.9.2

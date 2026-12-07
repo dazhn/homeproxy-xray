@@ -119,7 +119,7 @@ default_prerm' > "$TEMP_DIR/pre-deinstall"
 		--script "post-install:$TEMP_DIR/post-install" \
 		--script "post-upgrade:$TEMP_DIR/post-upgrade" \
 		--script "pre-deinstall:$TEMP_DIR/pre-deinstall" \
-		--info "depends:libc xray-core firewall4 kmod-nft-tproxy ucode-mod-digest ucode-mod-socket" \
+		--info "depends:libc xray-core firewall4 kmod-nft-tproxy ucode-mod-digest ucode-mod-socket curl ca-bundle !luci-app-homeproxy" \
 		--files "$TEMP_PKG_DIR" \
 		--output "$TEMP_DIR/${PKG_NAME}_${PKG_VERSION}.apk"
 
@@ -130,7 +130,7 @@ else
 	cat > "$TEMP_PKG_DIR/CONTROL/control" <<-EOF
 		Package: $PKG_NAME
 		Version: $PKG_VERSION
-		Depends: libc, xray-core, firewall4, kmod-nft-tproxy, ucode-mod-digest, ucode-mod-socket
+		Depends: libc, xray-core, firewall4, kmod-nft-tproxy, ucode-mod-digest, ucode-mod-socket, curl, ca-bundle
 		Require-User: homeproxy=533:homeproxy=533
 		Conflicts: luci-app-homeproxy
 		Source: https://github.com/dazhn/homeproxy
@@ -153,12 +153,15 @@ else
 default_postinst $0 $@' > "$TEMP_PKG_DIR/CONTROL/postinst"
 	chmod 0755 "$TEMP_PKG_DIR/CONTROL/postinst"
 
-	echo -e "[ -n "\${IPKG_INSTROOT}" ] || {
-	(. /etc/uci-defaults/$PKG_NAME) && rm -f /etc/uci-defaults/$PKG_NAME
-	rm -f /tmp/luci-indexcache
-	rm -rf /tmp/luci-modulecache/
-	exit 0
-}" > "$TEMP_PKG_DIR/CONTROL/postinst-pkg"
+	cat > "$TEMP_PKG_DIR/CONTROL/postinst-pkg" <<-'EOF'
+		#!/bin/sh
+		[ -n "${IPKG_INSTROOT}" ] || {
+			rm -f /tmp/luci-indexcache.*
+			rm -rf /tmp/luci-modulecache/
+			killall -HUP rpcd 2>/dev/null
+			exit 0
+		}
+	EOF
 	chmod 0755 "$TEMP_PKG_DIR/CONTROL/postinst-pkg"
 
 	echo -e '#!/bin/sh

@@ -1,7 +1,7 @@
 name: Build ipk for HomeProxy
 
 permissions:
-  contents: write
+  contents: read
 
 on:
   workflow_dispatch:
@@ -32,6 +32,7 @@ on:
       - reopened
     paths:
       - 'htdocs/**'
+      - 'po/**'
       - 'root/**'
       - 'Makefile'
       - '.github/**'
@@ -44,6 +45,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout source tree

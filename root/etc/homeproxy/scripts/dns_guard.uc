@@ -35,7 +35,7 @@ function dnsmasq_has_nftset() {
 		return false;
 	const out = fd.read('all') || '';
 	fd.close();
-	return !!match(out, /\bnftset\b/);
+	return !!match(out, /(^|[ \t\r\n])nftset([ \t\r\n]|$)/);
 }
 
 function dns_query_is_healthy() {
@@ -98,15 +98,17 @@ function enable_dnsmasq_proxy() {
 		return false;
 	}
 
-	writefile(include_file, `conf-dir=${dnsmasq_dir}\n`);
-	writefile(redirect_file, build_redirect_conf());
-	if (!access(include_file) || !access(redirect_file)) {
+	if (writefile(include_file, `conf-dir=${dnsmasq_dir}\n`) === null ||
+	    writefile(redirect_file, build_redirect_conf()) === null) {
+		system('/bin/rm -f ' + shellQuote(redirect_file));
 		log('Failed to write dnsmasq proxy configuration.');
 		return false;
 	}
 
 	if (system('/etc/init.d/dnsmasq restart >/dev/null 2>&1') !== 0) {
-		log('Failed to restart dnsmasq with Xray DNS enabled.');
+		system('/bin/rm -f ' + shellQuote(redirect_file));
+		system('/etc/init.d/dnsmasq restart >/dev/null 2>&1');
+		log('Failed to restart dnsmasq with Xray DNS enabled; reverted to system DNS.');
 		return false;
 	}
 
@@ -139,14 +141,22 @@ while (!dns_query_is_healthy())
 
 let redirect_enabled = enable_dnsmasq_proxy();
 let failures = 0;
+let enable_backoff = 0;
 
 while (true) {
 	system('/bin/sleep 10');
 
 	if (dns_query_is_healthy()) {
 		failures = 0;
-		if (!redirect_enabled)
-			redirect_enabled = enable_dnsmasq_proxy();
+		if (!redirect_enabled) {
+			if (enable_backoff > 0) {
+				enable_backoff--;
+			} else {
+				redirect_enabled = enable_dnsmasq_proxy();
+				if (!redirect_enabled)
+					enable_backoff = 6;
+			}
+		}
 		continue;
 	}
 
@@ -155,6 +165,7 @@ while (true) {
 		if (failures >= 3 && disable_dnsmasq_proxy()) {
 			redirect_enabled = false;
 			failures = 0;
+			enable_backoff = 0;
 		}
 	}
 }

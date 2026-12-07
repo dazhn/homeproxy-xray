@@ -4,7 +4,7 @@
 [ "$ACTION" = "step" ] || exit 0
 [ "$(uci -q get homeproxy.config.enabled)" = "1" ] || exit 0
 
-abs_offset="${OFFSET#-}"
+abs_offset="${OFFSET#[-+]}"
 abs_offset="${abs_offset%%.*}"
 case "$abs_offset" in
 	''|*[!0-9]*) exit 0 ;;

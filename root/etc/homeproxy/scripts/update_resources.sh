@@ -29,14 +29,14 @@ check_list_update() {
 	local wget="wget --timeout=10 -q"
 
 	exec 200>"$lock"
-	if ! flock -n 200 &> "/dev/null"; then
+	if ! flock -n 200 >/dev/null 2>&1; then
 		log "[$(to_upper "$listtype")] A task is already running."
 		return 2
 	fi
 
 	local list_info="$($wget -O- "https://api.github.com/repos/$listrepo/commits?sha=$listref&path=$listname&per_page=1")"
-	local list_sha="$(echo -e "$list_info" | jsonfilter -qe "@[0].sha")"
-	local list_ver="$(echo -e "$list_info" | jsonfilter -qe "@[0].commit.message" | grep -Eo "[0-9-]+" | tr -d '-')"
+	local list_sha="$(printf '%s' "$list_info" | jsonfilter -qe "@[0].sha")"
+	local list_ver="$(printf '%s' "$list_info" | jsonfilter -qe "@[0].commit.message" | grep -Eo "[0-9-]+" | tr -d '-')"
 	if [ -z "$list_sha" ] || [ -z "$list_ver" ]; then
 		log "[$(to_upper "$listtype")] Failed to get the latest version, please retry later."
 		return 1
@@ -79,11 +79,23 @@ check_list_update() {
 		fi
 	fi
 
-	rm -f "$RESOURCES_DIR/$listtype.${listname##*.}"
-	mv -f "$RUN_DIR/$listname" "$RESOURCES_DIR/$listtype.${listname##*.}"
-	chmod 0644 "$RESOURCES_DIR/$listtype.${listname##*.}" 2>/dev/null
-	echo -e "$list_ver" > "$RESOURCES_DIR/$listtype.ver"
-	chmod 0644 "$RESOURCES_DIR/$listtype.ver" 2>/dev/null
+	local target="$RESOURCES_DIR/$listtype.${listname##*.}"
+	local tmp_target="$RESOURCES_DIR/.$listtype.${listname##*.}.tmp.$$"
+	local ver_target="$RESOURCES_DIR/$listtype.ver"
+	local tmp_ver="$RESOURCES_DIR/.$listtype.ver.tmp.$$"
+
+	if ! cp -f "$RUN_DIR/$listname" "$tmp_target" || ! chmod 0644 "$tmp_target" || ! mv -f "$tmp_target" "$target"; then
+		rm -f "$tmp_target" "$RUN_DIR/$listname"
+		log "[$(to_upper "$listtype")] Failed to install updated file."
+		return 1
+	fi
+	rm -f "$RUN_DIR/$listname"
+
+	if printf '%s\n' "$list_ver" > "$tmp_ver" && chmod 0644 "$tmp_ver"; then
+		mv -f "$tmp_ver" "$ver_target"
+	else
+		rm -f "$tmp_ver"
+	fi
 	log "[$(to_upper "$listtype")] Successfully updated."
 
 	return 0

@@ -28,7 +28,12 @@ const ACTUAL_RES_DIR = !isEmpty(env_res_dir) ? env_res_dir : (HP_DIR + '/resourc
 const ACTUAL_OUT_FILE = !isEmpty(env_out_file) ? env_out_file : (ACTUAL_RUN_DIR + '/xray-c.json');
 
 /* Logging helper */
-system(`mkdir -p ${ACTUAL_RUN_DIR}`);
+system(['mkdir', '-p', ACTUAL_RUN_DIR]);
+function toArray(val) {
+	if (type(val) === 'array')
+		return val;
+	return !isEmpty(val) ? [val] : [];
+}
 function gen_log(msg) {
 	warn(msg + '\n');
 	const logfile = open(`${ACTUAL_RUN_DIR}/homeproxy.log`, 'a');
@@ -217,20 +222,30 @@ function format_dns_obj(addr_str, default_proto) {
 	addr_str = replace(addr_str, /\+local:\/\//, '://');
 
 	if (!match(addr_str, /:\/\//)) {
-		if (default_proto && default_proto !== 'udp')
+		if (default_proto && default_proto !== 'udp') {
 			addr_str = default_proto + '://' + (validation('ip6addr', addr_str) ? `[${addr_str}]` : addr_str);
-		else
-			return { address: addr_str, port: 53 };
+		} else {
+			const bm6 = match(addr_str, /^\[([^\]]+)\]:([0-9]+)$/);
+			if (bm6)
+				return { address: bm6[1], port: strToInt(bm6[2]) || 53 };
+			if (!validation('ip6addr', addr_str)) {
+				const bm4 = match(addr_str, /^([^:]+):([0-9]+)$/);
+				if (bm4)
+					return { address: bm4[1], port: strToInt(bm4[2]) || 53 };
+			}
+			return { address: replace(addr_str, /\[|\]/g, ''), port: 53 };
+		}
 	}
 
 	const u = parseURL(addr_str);
 	if (!u)
 		return { address: addr_str, port: 53 };
 
-	const host = validation('ip6addr', replace(u.hostname, /\[|\]/g, '')) ? `[${replace(u.hostname, /\[|\]/g, '')}]` : u.hostname;
+	const bare_host = replace(u.hostname || '', /\[|\]/g, '');
+	const host = validation('ip6addr', bare_host) ? `[${bare_host}]` : bare_host;
 	switch (u.protocol) {
 	case 'udp':
-		return { address: u.hostname, port: strToInt(u.port) || 53 };
+		return { address: bare_host, port: strToInt(u.port) || 53 };
 	case 'tcp':
 		return { address: `tcp://${host}`, port: strToInt(u.port) || 53 };
 	case 'https': {
@@ -466,9 +481,9 @@ function generate_outbound(node, custom_tag, extra_sockopt) {
 			down: !isEmpty(node.hysteria_down_mbps) ? `${node.hysteria_down_mbps} mbps` : null
 		};
 		if (!isEmpty(node.hysteria_hopping_port)) {
-			const hop_ports = map(node.hysteria_hopping_port, (p) => replace('' + p, /:/g, '-'));
+			const hop_ports = map(toArray(node.hysteria_hopping_port), (p) => replace('' + p, /:/g, '-'));
 			stream.hysteriaSettings.udphop = {
-				port: join(',', hop_ports),
+				ports: join(',', hop_ports),
 				interval: strToInt(node.hysteria_hop_interval) || 30
 			};
 		}
@@ -487,7 +502,7 @@ function generate_outbound(node, custom_tag, extra_sockopt) {
 		const wg_addr = validation('ip6addr', node.address) ? `[${node.address}]` : node.address;
 		settings = {
 			secretKey: node.wireguard_private_key,
-			address: node.wireguard_local_address,
+			address: toArray(node.wireguard_local_address),
 			peers: [{
 				publicKey: node.wireguard_peer_public_key,
 				preSharedKey: !isEmpty(node.wireguard_pre_shared_key) ? node.wireguard_pre_shared_key : null,
@@ -517,8 +532,8 @@ function generate_outbound(node, custom_tag, extra_sockopt) {
 			switch (net) {
 			case 'ws': {
 				let ws_path = node.ws_path || '';
-				if (!isEmpty(node.websocket_early_data) && !match(ws_path, /\?ed=/))
-					ws_path = (ws_path || '/') + `?ed=${node.websocket_early_data}`;
+				if (!isEmpty(node.websocket_early_data) && !match(ws_path, /[?&]ed=/))
+					ws_path = (ws_path || '/') + (index(ws_path || '/', '?') !== -1 ? '&' : '?') + `ed=${node.websocket_early_data}`;
 				stream.wsSettings = {
 					path: !isEmpty(ws_path) ? ws_path : null,
 					host: !isEmpty(node.ws_host) ? node.ws_host : null
@@ -575,11 +590,11 @@ function generate_outbound(node, custom_tag, extra_sockopt) {
 
 				stream.tlsSettings = {
 					serverName: !isEmpty(node.tls_sni) ? node.tls_sni : (ntype === 'hysteria2' ? node.address : null),
-					alpn: !isEmpty(node.tls_alpn) ? node.tls_alpn : null,
+					alpn: !isEmpty(node.tls_alpn) ? toArray(node.tls_alpn) : null,
 					fingerprint: !isEmpty(node.tls_utls) ? node.tls_utls : null,
 					minVersion: !isEmpty(node.tls_min_version) ? node.tls_min_version : null,
 					maxVersion: !isEmpty(node.tls_max_version) ? node.tls_max_version : null,
-					cipherSuites: !isEmpty(node.tls_cipher_suites) ? join(':', node.tls_cipher_suites) : null,
+					cipherSuites: !isEmpty(node.tls_cipher_suites) ? join(':', toArray(node.tls_cipher_suites)) : null,
 					echConfigList: (node.tls_ech === '1' && !isEmpty(node.tls_ech_config)) ? node.tls_ech_config : null,
 					pinnedPeerCertSha256: !isEmpty(node.tls_cert_sha256) ? node.tls_cert_sha256 : null,
 					verifyPeerCertByName: !isEmpty(node.tls_verify_name) ? node.tls_verify_name : null
@@ -644,7 +659,7 @@ const config = {};
 /* Log */
 config.log = {
 	access: 'none',
-	error: ACTUAL_RUN_DIR + '/xray-c.log',
+	error: RUN_DIR + '/xray-c.log',
 	loglevel: map_loglevel(log_level)
 };
 
@@ -1069,7 +1084,11 @@ if (!effective_global && nft_proxy_target && reserve_port(int(tproxy_port) + 3, 
 				tproxy: 'tproxy'
 			}
 		},
-		sniffing: {
+		sniffing: (fakedns_enabled === '1') ? {
+			enabled: true,
+			destOverride: ['fakedns', 'http', 'tls', 'quic'],
+			routeOnly: false
+		} : {
 			enabled: sniff_enabled,
 			destOverride: sniff_dest_override,
 			routeOnly: sniff_route_only
@@ -1156,7 +1175,11 @@ function add_dev_tproxy_inbound(dev_tag, dev_port) {
 				tproxy: 'tproxy'
 			}
 		},
-		sniffing: {
+		sniffing: (fakedns_enabled === '1' && !effective_global) ? {
+			enabled: true,
+			destOverride: ['fakedns', 'http', 'tls', 'quic'],
+			routeOnly: false
+		} : {
 			enabled: sniff_enabled,
 			destOverride: sniff_dest_override,
 			routeOnly: sniff_route_only
@@ -1175,7 +1198,11 @@ for (let out_id in lan_host_split_ids) {
 		continue;
 	dev_outbound_port_map[out_id] = dev_port;
 	push(lan_host_split_targets, { tag: dev_tag, target: target_tag });
+	/* Also ensure a force-proxy port exists for this split outbound so nft proxy/K1 rules don't leak */
+	if (index(lan_host_global_ids, out_id) === -1)
+		push(lan_host_global_ids, out_id);
 }
+lan_host_global_ids = sort(uniq(lan_host_global_ids));
 
 for (let out_id in lan_host_global_ids) {
 	const target_tag = resolve_routing_target(out_id);
@@ -1247,15 +1274,19 @@ for (let raw_line in static_host_lines) {
 	}
 }
 
-/* Collect DNS server hostnames before building dns-direct-nodes to avoid resolution loops */
+/* Collect DNS server hostnames & pre-register DNS server outbounds before building dns-direct-nodes */
 uci.foreach(uciconfig, ucidnsserver, (cfg) => {
-	if (cfg.enabled === '1' && !isEmpty(cfg.server)) {
+	if (cfg.enabled !== '1')
+		return;
+	if (!isEmpty(cfg.outbound) && cfg.outbound !== 'auto')
+		resolve_routing_target(cfg.outbound);
+	if (!isEmpty(cfg.server)) {
 		const raw_srv = trim('' + cfg.server);
 		if (raw_srv === 'local' || raw_srv === 'wan' || raw_srv === 'localhost')
 			return;
 		const parsed_u = match(raw_srv, /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//) ? parseURL(raw_srv) : null;
 		const srv_host = (parsed_u && !isEmpty(parsed_u.hostname)) ? parsed_u.hostname : raw_srv;
-		const clean_srv = replace(srv_host, /[\[\]]/g, '');
+		const clean_srv = replace(srv_host, /\[|\]/g, '');
 		if (!parsed_static_hosts[clean_srv] && !parsed_static_hosts['full:' + clean_srv])
 			record_node_domain(clean_srv);
 	}
@@ -1313,7 +1344,7 @@ function detect_dns_outbound(raw_host) {
 	const pu = match(h, /^[a-z0-9+.-]+:\/\//) ? parseURL(h) : null;
 	if (pu && !isEmpty(pu.hostname))
 		h = lc(pu.hostname);
-	h = replace(h, /[\[\]]/g, '');
+	h = replace(h, /\[|\]/g, '');
 
 	/* Private / loopback IPv4 & IPv6 */
 	if (validation('ip4addr', h)) {
@@ -1382,12 +1413,14 @@ uci.foreach(uciconfig, ucidnsserver, (cfg) => {
 	} else if (match(host, /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//)) {
 		raw_addr = host;
 	} else if (cfg.type === 'https') {
-		const h = validation('ip6addr', replace(host, /[\[\]]/g, '')) ? `[${replace(host, /[\[\]]/g, '')}]` : host;
+		const bare_h = replace(host, /\[|\]/g, '');
+		const h = validation('ip6addr', bare_h) ? `[${bare_h}]` : bare_h;
 		const pp = (port && port !== '443') ? `:${port}` : '';
 		const p = !isEmpty(cfg.path) ? (match(cfg.path, /^\//) ? cfg.path : `/${cfg.path}`) : '/dns-query';
 		raw_addr = `https://${h}${pp}${p}`;
 	} else if (cfg.type === 'tcp') {
-		const h = validation('ip6addr', replace(host, /[\[\]]/g, '')) ? `[${replace(host, /[\[\]]/g, '')}]` : host;
+		const bare_h = replace(host, /\[|\]/g, '');
+		const h = validation('ip6addr', bare_h) ? `[${bare_h}]` : bare_h;
 		raw_addr = `tcp://${h}${port ? ':' + port : ''}`;
 	} else {
 		raw_addr = host;
@@ -1461,19 +1494,19 @@ function extract_rule_domains(cfg) {
 		const d = trim('' + raw_d);
 		if (isEmpty(d))
 			continue;
-		if (substr(d, 0, 8) === 'geosite:' || substr(d, 0, 7) === 'domain:' || substr(d, 0, 5) === 'full:' || substr(d, 0, 7) === 'regexp:')
+		if (substr(d, 0, 8) === 'geosite:' || substr(d, 0, 7) === 'domain:' || substr(d, 0, 5) === 'full:' || substr(d, 0, 7) === 'regexp:' || substr(d, 0, 4) === 'ext:')
 			push(domains, d);
 		else if (substr(d, 0, 8) === 'keyword:')
 			push(domains, substr(d, 8));
 		else
 			push(domains, `domain:${d}`);
 	}
-	for (let d in (cfg.domain || [])) push(domains, `full:${d}`);
-	for (let d in (cfg.domain_suffix || [])) push(domains, `domain:${d}`);
-	for (let d in (cfg.domain_keyword || [])) push(domains, d);
-	for (let d in (cfg.domain_regex || [])) push(domains, `regexp:${d}`);
-	for (let gs in (cfg.geosite || [])) push(domains, `geosite:${gs}`);
-	for (let rs in (cfg.rule_set || [])) {
+	for (let d in toArray(cfg.domain)) push(domains, `full:${d}`);
+	for (let d in toArray(cfg.domain_suffix)) push(domains, `domain:${d}`);
+	for (let d in toArray(cfg.domain_keyword)) push(domains, d);
+	for (let d in toArray(cfg.domain_regex)) push(domains, `regexp:${d}`);
+	for (let gs in toArray(cfg.geosite)) push(domains, `geosite:${gs}`);
+	for (let rs in toArray(cfg.rule_set)) {
 		if (ruleset_map[rs])
 			for (let d in ruleset_map[rs].domains)
 				push(domains, d);
@@ -1608,6 +1641,8 @@ if (fakedns_enabled === '1') {
 			continue;
 		if (match(s, /^(full|domain|regexp|geosite|ext):/))
 			push(fake_doms, s);
+		else if (substr(s, 0, 8) === 'keyword:')
+			push(fake_doms, substr(s, 8));
 		else
 			push(fake_doms, `domain:${s}`);
 	}
@@ -1703,11 +1738,11 @@ uci.foreach(uciconfig, uciroutingrule, (cfg) => {
 	}
 
 	let ips = [];
-	for (let ip in (cfg.ip_cidr || [])) push(ips, ip);
+	for (let ip in toArray(cfg.ip_cidr)) push(ips, ip);
 	if (cfg.ip_is_private === '1') push(ips, 'geoip:private');
-	for (let gi in (cfg.geoip || [])) push(ips, `geoip:${gi}`);
+	for (let gi in toArray(cfg.geoip)) push(ips, `geoip:${gi}`);
 
-	for (let rs in (cfg.rule_set || [])) {
+	for (let rs in toArray(cfg.rule_set)) {
 		if (ruleset_map[rs]) {
 			for (let ip in ruleset_map[rs].ips)
 				push(ips, ip);
@@ -1718,7 +1753,7 @@ uci.foreach(uciconfig, uciroutingrule, (cfg) => {
 		push(ips, ip);
 
 	let sources = [];
-	for (let sip in (cfg.source_ip_cidr || [])) push(sources, sip);
+	for (let sip in toArray(cfg.source_ip_cidr)) push(sources, sip);
 	if (cfg.source_ip_is_private === '1') push(sources, 'geoip:private');
 
 	const dst_port = format_port_spec(cfg.port, cfg.port_range);
@@ -1726,7 +1761,7 @@ uci.foreach(uciconfig, uciroutingrule, (cfg) => {
 
 	let protos = null;
 	if (!isEmpty(cfg.protocol)) {
-		let p_arr = filter(cfg.protocol, (p) => (p in ['http', 'tls', 'quic', 'bittorrent']));
+		let p_arr = filter(toArray(cfg.protocol), (p) => (p in ['http', 'tls', 'quic', 'bittorrent']));
 		if (length(p_arr))
 			protos = p_arr;
 	}
@@ -1819,11 +1854,6 @@ if (effective_global) {
 		servers: global_dns_servers
 	};
 
-	for (let lhr in lan_host_rules)
-		push(global_rules, lhr);
-	for (let st in lan_host_split_targets)
-		push(global_rules, assign_target({ inboundTag: [st.tag] }, st.target));
-
 	push(global_rules, {
 		ip: [
 			'0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8',
@@ -1832,6 +1862,12 @@ if (effective_global) {
 		],
 		outboundTag: 'direct-out'
 	});
+
+	for (let lhr in lan_host_rules)
+		push(global_rules, lhr);
+	for (let st in lan_host_split_targets)
+		push(global_rules, assign_target({ inboundTag: [st.tag] }, st.target));
+
 	push(global_rules, assign_target({ network: 'tcp,udp' }, global_proxy_target || 'direct-out'));
 
 	config.routing = {

@@ -84,10 +84,13 @@ return view.extend({
 			let v = (value || '').trim();
 			if (!v)
 				return _('Expecting: %s').format(_('non-empty value'));
-			let isMac = /^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$/.test(v);
-			let isV4 = /^(\d{1,3}\.){3}\d{1,3}(\/\d{1,2})?$/.test(v);
-			let isV6 = v.includes(':');
-			if (!isMac && !isV4 && !isV6)
+			const ok =
+				hp_ui.stubValidator.apply('macaddr', v) === true ||
+				hp_ui.stubValidator.apply('ip4addr', v) === true ||
+				hp_ui.stubValidator.apply('cidr4', v) === true ||
+				hp_ui.stubValidator.apply('ip6addr', v) === true ||
+				hp_ui.stubValidator.apply('cidr6', v) === true;
+			if (!ok)
 				return _('Expecting: valid MAC or IP/CIDR');
 			return true;
 		};
@@ -132,12 +135,14 @@ return view.extend({
 			return v;
 		};
 		o.depends('mode', 'outbound');
+		o.rmempty = false;
 		o.editable = true;
 
 		o = s.option(form.Flag, 'outbound_global', _('Global'),
 			_('Unchecked (default): domestic IP/domain rules still go Direct while proxy traffic uses this node. Checked: route all non-LAN traffic through this node.'));
 		o.default = o.disabled;
 		o.depends('mode', 'outbound');
+		o.rmempty = false;
 		o.editable = true;
 
 		o = s.option(form.DummyValue, '_bind_dhcp', _('Static Lease'));

@@ -136,7 +136,7 @@ function parse_dns_spec(addr_str, def_type, def_server, def_port, def_path) {
 
 	const clean = replace(addr_str, /\+local:\/\//, '://');
 	if (!match(clean, /:\/\//)) {
-		const host = replace(clean, /[\[\]]/g, '');
+		const host = replace(clean, /\[|\]/g, '');
 		if (validation('ip4addr', host) || validation('ip6addr', host))
 			return { type: 'udp', server: host, server_port: '53', path: null };
 		return { type: def_type, server: def_server, server_port: def_port, path: def_path };
@@ -146,7 +146,7 @@ function parse_dns_spec(addr_str, def_type, def_server, def_port, def_path) {
 	if (!u || isEmpty(u.hostname))
 		return { type: def_type, server: def_server, server_port: def_port, path: def_path };
 
-	const host = replace(u.hostname, /[\[\]]/g, '');
+	const host = replace(u.hostname, /\[|\]/g, '');
 	switch (u.protocol) {
 	case 'https':
 		return {
@@ -494,11 +494,14 @@ if (rp.mode !== 'back_to_region') {
 		action: 'reject',
 		outbound: 'block-out'
 	});
+	const proxy_dns_ips = (canonical_preset in ['ru', 'by'])
+		? filter(PROXY_PUBLIC_DNS_IPS, (ip) => !(ip in ['77.88.8.8', '77.88.8.1', '77.88.8.88']))
+		: PROXY_PUBLIC_DNS_IPS;
 	set_section_fields('rule_nft_proxy_dns_ip', 'routing_rule', {
 		label: 'Proxy DNS IPs',
 		enabled: '1',
 		engine: 'nft',
-		ip_cidr: PROXY_PUBLIC_DNS_IPS,
+		ip_cidr: proxy_dns_ips,
 		action: 'route',
 		outbound: 'proxy-out'
 	});

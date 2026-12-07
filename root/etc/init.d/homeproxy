@@ -20,10 +20,20 @@ CAP_FILE="/etc/capabilities/homeproxy.json"
 # we don't know which is the default server, just take the first one
 DNSMASQ_UCI_CONFIG="$(uci -q show "dhcp.@dnsmasq[0]" | awk 'NR==1 {split($0, conf, /[.=]/); print conf[2]}')"
 if [ -f "/tmp/etc/dnsmasq.conf.$DNSMASQ_UCI_CONFIG" ]; then
-	DNSMASQ_DIR="$(awk -F '=' '/^conf-dir=/ {print $2}' "/tmp/etc/dnsmasq.conf.$DNSMASQ_UCI_CONFIG")/dnsmasq-homeproxy.d"
+	DNSMASQ_DIR="$(awk -F '[=,]' '/^conf-dir=/ {print $2; exit}' "/tmp/etc/dnsmasq.conf.$DNSMASQ_UCI_CONFIG")/dnsmasq-homeproxy.d"
 else
 	DNSMASQ_DIR="/tmp/dnsmasq.d/dnsmasq-homeproxy.d"
 fi
+
+is_service_enabled() {
+	local enabled legacy_outbound
+	config_get enabled "config" "enabled" ""
+	if [ -z "$enabled" ]; then
+		config_get legacy_outbound "routing" "default_outbound" "nil"
+		[ "$legacy_outbound" != "nil" ] && enabled="1" || enabled="0"
+	fi
+	[ "$enabled" = "1" ]
+}
 
 log() {
 	mkdir -p "$RUN_DIR"
@@ -47,7 +57,13 @@ ensure_geodata() {
 
 validate_client_config() {
 	local out_file="$1"
-	HP_OUTPUT_FILE="$out_file" ucode -S "$HP_DIR/scripts/generate_client.uc" 2>>"$LOG_PATH"
+	local custom_run_dir="$2"
+	if [ -n "$custom_run_dir" ]; then
+		mkdir -p "$custom_run_dir"
+		HP_RUN_DIR="$custom_run_dir" HP_OUTPUT_FILE="$out_file" ucode -S "$HP_DIR/scripts/generate_client.uc" 2>>"$LOG_PATH"
+	else
+		HP_OUTPUT_FILE="$out_file" ucode -S "$HP_DIR/scripts/generate_client.uc" 2>>"$LOG_PATH"
+	fi
 	if [ ! -s "$out_file" ]; then
 		log "Error: failed to generate client configuration."
 		return 1
@@ -66,6 +82,11 @@ write_fakedns_bypass_dhcp() {
 
 	local direct_dns
 	direct_dns="$(uci -q get "$CONF.preset_dns_direct.server")"
+	case "$direct_dns" in
+		''|'local'|'wan')
+			direct_dns="$(ubus call network.interface.wan status 2>/dev/null | jsonfilter -e '@["dns-server"][0]' 2>/dev/null)"
+			;;
+	esac
 	case "$direct_dns" in
 		''|*[!0-9.]*) direct_dns="223.5.5.5" ;;
 	esac
@@ -97,14 +118,7 @@ write_fakedns_bypass_dhcp() {
 start_service() {
 	config_load "$CONF"
 
-	local service_enabled legacy_outbound
-	config_get service_enabled "config" "enabled" ""
-	if [ -z "$service_enabled" ]; then
-		config_get legacy_outbound "routing" "default_outbound" "nil"
-		[ "$legacy_outbound" != "nil" ] && service_enabled="1" || service_enabled="0"
-	fi
-
-	if [ "$service_enabled" != "1" ]; then
+	if ! is_service_enabled; then
 		return 1
 	fi
 
@@ -129,12 +143,16 @@ start_service() {
 	# Auto update
 	local auto_update auto_update_time
 	config_get_bool auto_update "subscription" "auto_update" "0"
+	sed -i "/#${CONF}_autosetup/d" "/etc/crontabs/root" 2>"/dev/null"
 	if [ "$auto_update" = "1" ]; then
 		config_get auto_update_time "subscription" "auto_update_time" "2"
-		sed -i "/#${CONF}_autosetup/d" "/etc/crontabs/root" 2>"/dev/null"
-		echo -e "0 $auto_update_time * * * $HP_DIR/scripts/update_crond.sh #${CONF}_autosetup" >> "/etc/crontabs/root"
-		/etc/init.d/cron restart
+		case "$auto_update_time" in
+			''|*[!0-9]*) auto_update_time="2" ;;
+		esac
+		[ "$auto_update_time" -gt 23 ] 2>/dev/null && auto_update_time="2"
+		printf '0 %s * * * %s/scripts/update_crond.sh #%s_autosetup\n' "$auto_update_time" "$HP_DIR" "$CONF" >> "/etc/crontabs/root"
 	fi
+	/etc/init.d/cron restart >"/dev/null" 2>&1
 
 	# Keep dnsmasq on its normal upstream until the Xray DNS listener is healthy.
 	local ipv6_support dns_port fakedns_enabled gomemlimit auto_flush_ct
@@ -167,19 +185,36 @@ start_service() {
 	config_get table_mark "infra" "table_mark" "100"
 	config_get tproxy_mark "infra" "tproxy_mark" "101"
 
-	ip rule del fwmark "$tproxy_mark" table "$table_mark" 2>"/dev/null"
+	# Persist applied marks so stop_service cleans up accurately even if UCI changed
+	printf 'APPLIED_TABLE_MARK=%s\nAPPLIED_TPROXY_MARK=%s\n' "$table_mark" "$tproxy_mark" > "$RUN_DIR/marks.env"
+
+	while ip rule del fwmark "$tproxy_mark" table "$table_mark" 2>"/dev/null"; do :; done
 	ip rule add fwmark "$tproxy_mark" table "$table_mark"
 	ip route replace local 0.0.0.0/0 dev lo table "$table_mark"
 
 	if [ "$ipv6_support" -eq "1" ]; then
-		ip -6 rule del fwmark "$tproxy_mark" table "$table_mark" 2>"/dev/null"
+		while ip -6 rule del fwmark "$tproxy_mark" table "$table_mark" 2>"/dev/null"; do :; done
 		ip -6 rule add fwmark "$tproxy_mark" table "$table_mark"
 		ip -6 route replace local ::/0 dev lo table "$table_mark"
 	fi
 
 	# Setup standalone firewall table BEFORE launching dns-guard (eliminates nftset race)
-	utpl -S "$HP_DIR/scripts/firewall_post.ut" > "$RUN_DIR/rules.nft"
-	nft -f "$RUN_DIR/rules.nft" >>"$LOG_PATH" 2>&1
+	local tmp_nft="$RUN_DIR/rules.tmp.nft"
+	if ! utpl -S "$HP_DIR/scripts/firewall_post.ut" > "$tmp_nft" 2>>"$LOG_PATH"; then
+		rm -f "$tmp_nft"
+		log "Error: failed to render nftables rules."
+		return 1
+	fi
+	if ! nft -c -f "$tmp_nft" >>"$LOG_PATH" 2>&1; then
+		rm -f "$tmp_nft"
+		log "Error: nftables syntax validation failed; keeping firewall untouched."
+		return 1
+	fi
+	mv -f "$tmp_nft" "$RUN_DIR/rules.nft"
+	if ! nft -f "$RUN_DIR/rules.nft" >>"$LOG_PATH" 2>&1; then
+		log "Error: failed to apply nftables rules."
+		return 1
+	fi
 	[ "$auto_flush_ct" = "1" ] && command -v conntrack >/dev/null 2>&1 && conntrack -F >/dev/null 2>&1
 
 	echo > "$RUN_DIR/xray-c.log"
@@ -238,14 +273,20 @@ stop_service() {
 	/etc/init.d/cron restart >"/dev/null" 2>&1
 
 	config_load "$CONF"
-	local table_mark tproxy_mark
+	local table_mark tproxy_mark APPLIED_TABLE_MARK APPLIED_TPROXY_MARK
 	config_get table_mark "infra" "table_mark" "100"
 	config_get tproxy_mark "infra" "tproxy_mark" "101"
+	if [ -f "$RUN_DIR/marks.env" ]; then
+		. "$RUN_DIR/marks.env"
+		[ -n "$APPLIED_TABLE_MARK" ] && table_mark="$APPLIED_TABLE_MARK"
+		[ -n "$APPLIED_TPROXY_MARK" ] && tproxy_mark="$APPLIED_TPROXY_MARK"
+		rm -f "$RUN_DIR/marks.env"
+	fi
 
 	# TProxy policy routing
-	ip rule del fwmark "$tproxy_mark" table "$table_mark" 2>"/dev/null"
+	while ip rule del fwmark "$tproxy_mark" table "$table_mark" 2>"/dev/null"; do :; done
 	ip route del local 0.0.0.0/0 dev lo table "$table_mark" 2>"/dev/null"
-	ip -6 rule del fwmark "$tproxy_mark" table "$table_mark" 2>"/dev/null"
+	while ip -6 rule del fwmark "$tproxy_mark" table "$table_mark" 2>"/dev/null"; do :; done
 	ip -6 route del local ::/0 dev lo table "$table_mark" 2>"/dev/null"
 
 	# Nftables rules: instant atomic delete of standalone table inet homeproxy
@@ -264,30 +305,39 @@ stop_service() {
 }
 
 reload_service() {
-	config_load "$CONF"
-	local service_enabled
-	config_get service_enabled "config" "enabled" "0"
-
-	if [ "$service_enabled" = "1" ]; then
-		mkdir -p "$RUN_DIR" "$RESOURCES_DIR"
-		ensure_geodata
-		local probe_cfg="$RUN_DIR/xray-c.probe.json"
-		if ! validate_client_config "$probe_cfg"; then
-			rm -f "$probe_cfg"
-			log "Reload aborted (circuit breaker): keeping existing running service intact."
+	(
+		flock -w 30 9 || {
+			log "Reload skipped: lock busy."
 			return 1
-		fi
-		mv -f "$probe_cfg" "$RUN_DIR/xray-c.ready.json"
-		[ -s "$RUN_DIR/plan.json" ] && mv -f "$RUN_DIR/plan.json" "$RUN_DIR/plan.ready.json"
-		[ -f "$RUN_DIR/force_proxy_domains.txt" ] && mv -f "$RUN_DIR/force_proxy_domains.txt" "$RUN_DIR/force_proxy_domains.ready.txt"
-	fi
+		}
+		config_load "$CONF"
 
-	log "Reloading service..."
-	stop
-	start
+		if is_service_enabled; then
+			mkdir -p "$RUN_DIR" "$RESOURCES_DIR"
+			ensure_geodata
+			local probe_dir="$RUN_DIR/probe.$$"
+			local probe_cfg="$probe_dir/xray-c.probe.json"
+			if ! validate_client_config "$probe_cfg" "$probe_dir"; then
+				rm -rf "$probe_dir"
+				log "Reload aborted (circuit breaker): keeping existing running service intact."
+				return 1
+			fi
+			mv -f "$probe_cfg" "$RUN_DIR/xray-c.ready.json"
+			[ -s "$probe_dir/plan.json" ] && mv -f "$probe_dir/plan.json" "$RUN_DIR/plan.ready.json"
+			[ -f "$probe_dir/force_proxy_domains.txt" ] && mv -f "$probe_dir/force_proxy_domains.txt" "$RUN_DIR/force_proxy_domains.ready.txt"
+			rm -rf "$probe_dir"
+		fi
+
+		log "Reloading service..."
+		stop
+		start
+	) 9>"/var/lock/homeproxy.lock"
 }
 
 service_triggers() {
 	procd_add_reload_trigger "$CONF"
 	procd_add_interface_trigger "interface.*.up" wan /usr/bin/ucode -S "$HP_DIR/scripts/wan_check.uc"
+	if [ "$(uci -q get "$CONF.config.ipv6_support")" = "1" ]; then
+		procd_add_interface_trigger "interface.*.up" wan6 /usr/bin/ucode -S "$HP_DIR/scripts/wan_check.uc"
+	fi
 }

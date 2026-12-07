@@ -31,6 +31,26 @@ uci.load('homeproxy');
 if (uci.get('homeproxy', 'config', 'enabled') !== '1')
 	exit(0);
 
+function ipv6_prefix_56(ip6) {
+	const halves = split(lc(ip6), '::');
+	if (length(halves) > 2)
+		return null;
+	const left = length(halves[0]) ? split(halves[0], ':') : [];
+	const right = (length(halves) === 2 && length(halves[1])) ? split(halves[1], ':') : [];
+	const missing = 8 - length(left) - length(right);
+	if (missing < 0)
+		return null;
+	const full = [...left];
+	for (let i = 0; i < missing; i++)
+		push(full, '0');
+	for (let h in right)
+		push(full, h);
+	if (length(full) !== 8)
+		return null;
+	const h0 = hex(full[0]), h1 = hex(full[1]), h2 = hex(full[2]), h3 = hex(full[3]) & 0xff00;
+	return sprintf('%x:%x:%x:%x::/56', h0, h1, h2, h3);
+}
+
 function get_wan_public_prefix() {
 	try {
 		const ubus = connect();
@@ -61,8 +81,9 @@ function get_wan_public_prefix() {
 				for (let addr in s['ipv6-address']) {
 					const ip6 = lc(addr.address || '');
 					if (validation('ip6addr', ip6) && (substr(ip6, 0, 1) === '2' || substr(ip6, 0, 1) === '3')) {
-						const parts = split(ip6, ':');
-						return join(':', slice(parts, 0, 4)) + '::/56';
+						const p56 = ipv6_prefix_56(ip6);
+						if (p56)
+							return p56;
 					}
 				}
 			}
@@ -92,29 +113,31 @@ function resolve_host_ips(host) {
 	return sort(uniq(ips));
 }
 
-const ecs_auto = uci.get('homeproxy', 'dns', 'client_subnet_mode') === 'auto';
+const raw_ecs_mode = uci.get('homeproxy', 'dns', 'client_subnet_mode');
+const manual_ecs = uci.get('homeproxy', 'dns', 'client_subnet');
+const ecs_auto = (!raw_ecs_mode || raw_ecs_mode === 'auto') && isEmpty(manual_ecs);
 const cur_prefix = ecs_auto ? get_wan_public_prefix() : null;
 
 const raw_nodes = uci.get('homeproxy', 'config', 'proxy_nodes');
 let active_ids = (type(raw_nodes) === 'array') ? [...raw_nodes] : (!isEmpty(raw_nodes) ? [raw_nodes] : []);
-const main_id = uci.get('homeproxy', 'config', 'main_node') || uci.get('homeproxy', 'preset_main', 'node');
-if (!isEmpty(main_id) && index(active_ids, main_id) === -1)
-	push(active_ids, main_id);
-
-const node_ips = {};
-for (let nid in active_ids) {
-	const addr = uci.get('homeproxy', nid, 'address');
-	if (isEmpty(addr))
-		continue;
-	const clean = replace(addr, /\[|\]/g, '');
-	if (!validation('ip4addr', clean) && !validation('ip6addr', clean))
-		node_ips[clean] = resolve_host_ips(clean);
-}
-
-const cur_state = {
-	wan_prefix24: cur_prefix,
-	node_ips
+const add_node_id = (nid) => {
+	if (!isEmpty(nid) && uci.get('homeproxy', nid) === 'node' && index(active_ids, nid) === -1)
+		push(active_ids, nid);
 };
+add_node_id(uci.get('homeproxy', 'config', 'main_node'));
+add_node_id(uci.get('homeproxy', 'preset_main', 'node'));
+uci.foreach('homeproxy', 'routing_node', (cfg) => {
+	if (cfg.enabled === '1')
+		add_node_id(cfg.node);
+});
+uci.foreach('homeproxy', 'routing_rule', (cfg) => {
+	if (cfg.enabled === '1')
+		add_node_id(cfg.outbound);
+});
+uci.foreach('homeproxy', 'lan_host', (cfg) => {
+	if (cfg.enabled === '1' && cfg.mode === 'outbound')
+		add_node_id(cfg.outbound);
+});
 
 let prev_state = null;
 const raw_prev = readfile(STATE_FILE);
@@ -123,6 +146,26 @@ if (!isEmpty(raw_prev)) {
 		prev_state = json(raw_prev);
 	} catch (e) {}
 }
+
+const node_ips = {};
+for (let nid in active_ids) {
+	const addr = uci.get('homeproxy', nid, 'address');
+	if (isEmpty(addr))
+		continue;
+	const clean = replace(addr, /\[|\]/g, '');
+	if (!validation('ip4addr', clean) && !validation('ip6addr', clean)) {
+		const resolved = resolve_host_ips(clean);
+		if (!length(resolved) && prev_state?.node_ips?.[clean] && length(prev_state.node_ips[clean]))
+			node_ips[clean] = prev_state.node_ips[clean];
+		else
+			node_ips[clean] = resolved;
+	}
+}
+
+const cur_state = {
+	wan_prefix24: cur_prefix,
+	node_ips
+};
 
 writefile(STATE_FILE, sprintf('%.J\n', cur_state));
 

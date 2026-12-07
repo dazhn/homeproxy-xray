@@ -272,7 +272,9 @@ return baseclass.extend({
 			return out;
 		if (!srv || srv === 'local' || srv === 'wan' || srv === 'localhost')
 			return 'direct-out';
-		let h = srv.toLowerCase().replace(/^[a-z0-9+.-]+:\/\//, '').split('/')[0].replace(/[\[\]]/g, '').replace(/:\d+$/, '');
+		let rawHost = srv.toLowerCase().replace(/^[a-z0-9+.-]+:\/\//, '').split('/')[0];
+		let bm = rawHost.match(/^\[([^\]]+)\](?::\d+)?$/);
+		let h = bm ? bm[1] : ((rawHost.match(/:/g) || []).length === 1 ? rawHost.replace(/:\d+$/, '') : rawHost);
 		if (/^(10\.|127\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(h) || h === '::1' || /^(fc|fd|fe[89ab])/.test(h))
 			return 'direct-out';
 		const domestic = new Set([
@@ -435,7 +437,8 @@ return baseclass.extend({
 		add(formatSummaryList('!geoip:', s.unexpected_geoip, 3));
 		if (s.ip_is_private === '1')
 			add('geoip:private');
-		add(formatSummaryList('src:private', s.source_ip_is_private === '1' ? ['1'] : null, 1));
+		if (s.source_ip_is_private === '1')
+			add('src:private');
 		add(formatSummaryList('domain:', s.domain_suffix, 3));
 		add(formatSummaryList('full:', s.domain, 3));
 		add(formatSummaryList('kw:', s.domain_keyword, 3));

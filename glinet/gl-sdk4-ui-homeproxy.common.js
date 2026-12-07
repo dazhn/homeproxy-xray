@@ -384,8 +384,11 @@
       var qs = q.toString();
       return "hysteria2://" + encodeURIComponent(cfg.password || "") + "@" + host + ":" + port + (qs ? ("?" + qs) : "") + frag;
     }
-    if (cfg.type === "socks") return "socks5://" + host + ":" + port + frag;
-    if (cfg.type === "http") return (cfg.tls === "1" ? "https://" : "http://") + host + ":" + port + frag;
+    if (cfg.type === "socks" || cfg.type === "http") {
+      var auth = (cfg.username || cfg.password) ? (encodeURIComponent(cfg.username || "") + ":" + encodeURIComponent(cfg.password || "") + "@") : "";
+      if (cfg.type === "socks") return "socks5://" + auth + host + ":" + port + frag;
+      return (cfg.tls === "1" ? "https://" : "http://") + auth + host + ":" + port + frag;
+    }
     return null;
   }
 
@@ -576,10 +579,19 @@
     },
     beforeDestroy: function () {
       if (this.pollTimer) clearInterval(this.pollTimer);
+      if (this._reloadTimer) clearTimeout(this._reloadTimer);
     },
     methods: {
       t: function (zh, en) { return this.isZh ? zh : en; },
       ruleLbl: function (lbl) { return this.isZh ? (RULE_ZH[lbl] || lbl) : lbl; },
+      scheduleReload: function (delay) {
+        var self = this;
+        if (this._reloadTimer) clearTimeout(this._reloadTimer);
+        this._reloadTimer = setTimeout(function () {
+          self._reloadTimer = null;
+          if (!self._isDestroyed) self.loadAll();
+        }, delay || 1000);
+      },
       toast: function (msg) {
         var self = this;
         this.toastMsg = msg;
@@ -594,7 +606,10 @@
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ jsonrpc: "2.0", id: Date.now(), method: "call", params: [sid, "homeproxy", method, params || {}] })
-        }).then(function (r) { return r.json(); }).then(function (j) { return j.result || j; });
+        }).then(function (r) { return r.json(); }).then(function (j) {
+          if (j && j.error) return Promise.reject(new Error(j.error.message || "RPC error"));
+          return (j && j.result !== undefined) ? j.result : j;
+        });
       },
       loadAll: function () {
         var self = this;
@@ -661,6 +676,8 @@
       },
       pollStatus: function () {
         var self = this;
+        if (this._pollingStatus) return;
+        this._pollingStatus = true;
         this.callRpc("get_status").then(function (res) {
           if (self.state && res) {
             self.state.runtime = res.runtime || self.state.runtime;
@@ -668,22 +685,27 @@
             self.state.geoip = res.geoip || self.state.geoip;
             self.state.geosite = res.geosite || self.state.geosite;
           }
-        }).catch(function () {});
+        }).catch(function () {}).finally(function () { self._pollingStatus = false; });
       },
       doService: function (action) {
         var self = this;
         this.busyAction = true;
-        this.callRpc("service_action", { action: action }).then(function () {
+        this.callRpc("service_action", { action: action }).then(function (res) {
+          if (res && (res.ok === false || res.result === false)) {
+            self.busyAction = false;
+            self.toast(res.error || self.t("操作失败", "Action failed"));
+            return;
+          }
           self.toast(self.t("已发送服务指令：" + action, "Service action: " + action));
-          setTimeout(function () { self.busyAction = false; self.loadAll(); }, 1800);
-        }).catch(function () { self.busyAction = false; });
+          setTimeout(function () { self.busyAction = false; if (!self._isDestroyed) self.loadAll(); }, 1800);
+        }).catch(function () { self.busyAction = false; self.toast(self.t("请求失败", "Request failed")); });
       },
       doSwitchMode: function () {
         var self = this;
         this.callRpc("set_mode", { mode: this.selMode }).then(function (res) {
-          if (res && res.result === false) self.toast(res.error || "Failed");
-          else { self.toast(self.t("运行模式已切换", "Mode switched")); setTimeout(function () { self.loadAll(); }, 1000); }
-        });
+          if (res && (res.result === false || res.ok === false)) self.toast(res.error || "Failed");
+          else { self.toast(self.t("运行模式已切换", "Mode switched")); self.scheduleReload(1000); }
+        }).catch(function () { self.toast(self.t("切换失败", "Switch failed")); });
       },
       openPresetConfirm: function () {
         var lbl = this.selRegion;
@@ -697,16 +719,17 @@
         pm.busy = true;
         this.callRpc("preset_apply", { preset: pm.key, node: pm.node || "-", reload: reload ? "1" : "0" }).then(function (res) {
           self.presetModal = null;
-          if (res && res.result === false) self.toast(res.error || "Failed");
-          else { self.toast(self.t("地区预设已加载", "Region preset applied")); setTimeout(function () { self.loadAll(); }, 1000); }
-        }).catch(function () { if (self.presetModal) self.presetModal.busy = false; });
+          if (res && (res.result === false || res.ok === false)) self.toast(res.error || "Failed");
+          else { self.toast(self.t("地区预设已加载", "Region preset applied")); self.scheduleReload(1000); }
+        }).catch(function () { if (self.presetModal) self.presetModal.busy = false; self.toast(self.t("应用失败", "Apply failed")); });
       },
       doSaveBasic: function () {
         var self = this;
-        this.callRpc("save_basic", this.basicForm).then(function () {
+        this.callRpc("save_basic", this.basicForm).then(function (res) {
+          if (res && res.ok === false) { self.toast(res.error || self.t("保存失败", "Save failed")); return; }
           self.toast(self.t("基础选项已保存并重载", "Options saved and reloading"));
-          setTimeout(function () { self.loadAll(); }, 1000);
-        });
+          self.scheduleReload(1000);
+        }).catch(function () { self.toast(self.t("保存失败", "Save failed")); });
       },
       doUpdateRes: function (rtype) {
         var self = this;
@@ -767,7 +790,7 @@
         var idx = 0, done = 0;
         this.batchProgress = "0/" + list.length;
         function worker() {
-          if (idx >= list.length) return Promise.resolve();
+          if (self._isDestroyed || idx >= list.length) return Promise.resolve();
           var n = list[idx++];
           return self.doNodeTcping(n.id).then(function () {
             done++; self.batchProgress = done + "/" + list.length;
@@ -775,8 +798,8 @@
           });
         }
         var ws = [];
-        for (var i = 0; i < 6; i++) ws.push(worker());
-        Promise.all(ws).finally(function () { setTimeout(function () { self.batchProgress = ""; }, 500); });
+        for (var i = 0; i < 3; i++) ws.push(worker());
+        Promise.all(ws).finally(function () { setTimeout(function () { if (!self._isDestroyed) self.batchProgress = ""; }, 500); });
       },
       openQr: function (title, link) {
         this.qrModal = { title: title, link: link, svg: renderQrSvg(link, 230) };
@@ -820,11 +843,13 @@
         nm.tls_alpn = (nm.tls_alpn_text || "").split(",").map(function (s) { return s.trim(); }).filter(Boolean);
         nm.hysteria_hopping_port = (nm.hysteria_hopping_text || "").split(",").map(function (s) { return s.trim(); }).filter(Boolean);
         nm.wireguard_local_address = (nm.wireguard_local_text || "").split(",").map(function (s) { return s.trim(); }).filter(Boolean);
-        this.callRpc("save_node", nm).then(function () {
+        if (nm.type === "socks" || nm.type === "shadowsocks" || nm.type === "wireguard") nm.tls = "0";
+        this.callRpc("save_node", nm).then(function (r) {
+          if (r && r.ok === false) { self.toast(r.error || self.t("保存失败", "Save failed")); return; }
           self.nodeModal = null;
           self.toast(self.t("节点已保存并重载", "Node saved and reloading"));
           self.loadAll();
-        });
+        }).catch(function () { self.toast(self.t("保存失败", "Save failed")); });
       },
       doImportLinks: function () {
         var self = this;
@@ -832,14 +857,15 @@
         var parsed = [];
         lines.forEach(function (l) {
           var cfg = parseShareLink(l);
-          if (cfg) { cfg.id = calcMd5(cfg.label || l); parsed.push(cfg); }
+          if (cfg) { cfg.id = calcMd5(l); parsed.push(cfg); }
         });
         if (!parsed.length) { this.toast(self.t("未识别到有效分享链接", "No valid share links found")); return; }
         this.callRpc("import_links", { nodes: parsed }).then(function (r) {
+          if (r && r.ok === false) { self.toast(r.error || self.t("导入失败", "Import failed")); return; }
           self.importModal = false; self.importText = "";
           self.toast(self.t("成功导入 " + (r.imported || parsed.length) + " 个节点", "Imported " + (r.imported || parsed.length) + " nodes"));
           self.loadAll();
-        });
+        }).catch(function () { self.toast(self.t("导入失败", "Import failed")); });
       },
       doSaveSub: function () {
         var self = this;
@@ -850,12 +876,16 @@
           update_via_proxy: this.subForm.update_via_proxy, subscription_url: urls,
           filter_nodes: this.subForm.filter_nodes, filter_keywords: kws,
           user_agent: this.subForm.user_agent, packet_encoding: this.subForm.packet_encoding
-        }).then(function () { self.toast(self.t("订阅设置已保存", "Subscription settings saved")); self.loadAll(); });
+        }).then(function (r) {
+          if (r && r.ok === false) { self.toast(r.error || self.t("保存失败", "Save failed")); return; }
+          self.toast(self.t("订阅设置已保存", "Subscription settings saved")); self.loadAll();
+        }).catch(function () { self.toast(self.t("保存失败", "Save failed")); });
       },
       doUpdateSubs: function () {
         var self = this;
         this.toast(self.t("正在拉取订阅...", "Updating subscriptions..."));
-        this.callRpc("update_subscriptions", {}, { timeout: 65000 }).then(function () {
+        this.callRpc("update_subscriptions", {}, { timeout: 65000 }).then(function (r) {
+          if (r && r.ok === false) { self.toast(r.error || self.t("订阅更新失败", "Subscription update failed")); return; }
           self.toast(self.t("订阅更新完成", "Subscriptions updated"));
           self.loadAll();
         });
@@ -924,11 +954,12 @@
       },
       doSaveLan: function () {
         var self = this;
-        this.callRpc("save_lan_host", this.lanModal).then(function () {
+        this.callRpc("save_lan_host", this.lanModal).then(function (r) {
+          if (r && r.ok === false) { self.toast(r.error || self.t("保存失败", "Save failed")); return; }
           self.lanModal = null;
           self.toast(self.t("设备规则已保存并重载", "Device rule saved"));
           self.loadAll();
-        });
+        }).catch(function () { self.toast(self.t("保存失败", "Save failed")); });
       },
       doBindDhcp: function (lh) {
         var self = this, leases = (this.state && this.state.dhcp_leases) || [], found = null;
@@ -949,10 +980,14 @@
       },
       loadLogs: function () {
         var self = this;
-        this.callRpc("get_logs", { type: this.logSource }).then(function (r) {
+        if (this._loadingLogs) return;
+        this._loadingLogs = true;
+        var reqSource = this.logSource;
+        this.callRpc("get_logs", { type: reqSource }).then(function (r) {
+          if (reqSource !== self.logSource) return;
           self.logText = (r && r.content) ? r.content : "";
           if (self.logAutoScroll) self.scrollLogsBottom();
-        });
+        }).catch(function () {}).finally(function () { self._loadingLogs = false; });
       }
     },
     render: function (h) {

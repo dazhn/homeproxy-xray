@@ -163,7 +163,7 @@ return baseclass.extend({
 			return null;
 
 		/* Thanks to luci-app-ssr-plus */
-		str = str.replace(/-/g, '+').replace(/_/g, '/');
+		str = String(str).replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
 		let padding = (4 - str.length % 4) % 4;
 		if (padding)
 			str = str + Array(padding + 1).join('=');
@@ -281,18 +281,15 @@ return baseclass.extend({
 
 	validatePortRange(section_id, value) {
 		if (section_id && value) {
-			value = value.match(/^(\d+)?\:(\d+)?$/);
-			if (value && (value[1] || value[2])) {
-				if (!value[1])
-					value[1] = 0;
-				else if (!value[2])
-					value[2] = 65535;
-
-				if (parseInt(value[1], 10) < parseInt(value[2], 10) && parseInt(value[2], 10) <= 65535)
+			let m = String(value).trim().match(/^(\d+)(?:[:-](\d+))?$/);
+			if (m) {
+				let p1 = parseInt(m[1], 10);
+				let p2 = m[2] ? parseInt(m[2], 10) : p1;
+				if (p1 >= 1 && p1 <= 65535 && p2 >= p1 && p2 <= 65535)
 					return true;
 			}
 
-			return _('Expecting: %s').format( _('valid port range (port1:port2)'));
+			return _('Expecting: %s').format(_('valid port or port range (port1:port2)'));
 		}
 
 		return true;

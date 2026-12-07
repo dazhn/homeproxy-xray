@@ -94,8 +94,15 @@ function parseDnsInput(raw, defType, defServer, defPort, defPath) {
 		return { type: defType, server: defServer, server_port: defPort, path: defPath };
 
 	try {
-		let u = new URL(str.includes('://') ? str : ('udp://' + str));
+		let urlStr = str;
+		if (!str.includes('://')) {
+			const isBareV6 = (str.match(/:/g) || []).length > 1 && !str.startsWith('[');
+			urlStr = 'udp://' + (isBareV6 ? `[${str}]` : str);
+		}
+		let u = new URL(urlStr);
 		let proto = u.protocol.replace(/:$/, '');
+		if (!['udp', 'tcp', 'https'].includes(proto))
+			return null;
 		let host = u.hostname.replace(/^\[|\]$/g, '');
 		if (!host)
 			return null;
@@ -726,6 +733,15 @@ return view.extend({
 				uci.set(data[0], section_id, 'outbound', formvalue || 'proxy-out');
 			}
 		};
+		o.validate = function(section_id, value) {
+			if (!section_id)
+				return true;
+			let engOpt = this.section.getOption('engine');
+			let eng = (engOpt && engOpt.formvalue(section_id)) || uci.get(data[0], section_id, 'engine') || 'xray';
+			if (eng === 'nft' && value === 'auto')
+				return _('NFT engine rules cannot use "Auto (Follow Fallback DNS)". Please select Direct, Main Proxy, Reject, or a specific node.');
+			return true;
+		};
 		o.rmempty = false;
 
 		o = ss.option(form.ListValue, 'dns_server', _('DNS'),
@@ -959,8 +975,13 @@ return view.extend({
 				return true;
 			let parts = String(value).split(',').map((s) => s.trim()).filter(Boolean);
 			for (let p of parts) {
-				if (!/^\d{1,5}([:-]\d{1,5})?$/.test(p))
+				let m = p.match(/^(\d{1,5})(?:[:-](\d{1,5}))?$/);
+				if (!m)
 					return _('Expecting: valid port or range (e.g. 443 or 8000-9000)');
+				let p1 = parseInt(m[1], 10);
+				let p2 = m[2] ? parseInt(m[2], 10) : p1;
+				if (p1 < 0 || p1 > 65535 || p2 < p1 || p2 > 65535)
+					return _('Expecting: valid port or range (0-65535)');
 			}
 			return true;
 		};
@@ -1046,6 +1067,26 @@ return view.extend({
 			let curStrategy = (rawStrategy === 'auto') ? ((fbRoute === 'direct-out') ? 'AsIs' : 'IPIfNonMatch') : rawStrategy;
 			let fbRouteLbl = (fbRoute === 'direct-out') ? _('Direct') : ((fbRoute === 'xray-route') ? _('Auto') : _('Proxy'));
 			let fbAddr = (fbSec && fbSec.server && fbSec.server !== 'local' && fbSec.server !== 'wan') ? fbSec.server : _('ISP WAN DNS');
+			let updateRuleSubBtn = E('button', {
+				'type': 'button',
+				'class': 'btn cbi-button cbi-button-action',
+				'style': 'font-size:12px; padding:3px 10px;',
+				'click': () => {
+					updateRuleSubBtn.disabled = true;
+					return hp_ui.callUpdateRuleSubs().then((r) => {
+						if (r && r.total === 0)
+							ui.addNotification(null, E('p', _('No enabled custom rule subscription URLs configured.')), 'info');
+						else if (r && r.ok)
+							ui.addNotification(null, E('p', _('Updated %d rule subscription(s).').format(r.updated || 0)), 'info');
+						else
+							ui.addNotification(null, E('p', _('Rule subscriptions updated: %d, failed: %d.').format(r?.updated || 0, r?.failed || 0)), 'warning');
+					}).catch((e) => {
+						ui.addNotification(null, E('p', _('Failed to update rule subscriptions: %s').format(e.message || e)), 'danger');
+					}).finally(() => {
+						updateRuleSubBtn.disabled = false;
+					});
+				}
+			}, _('Update Rule Subscriptions'));
 			nodes.push(E('div', {
 				'style': 'display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px; padding:8px 14px; border:1px solid rgba(128,128,128,0.25); border-radius:6px; background:rgba(128,128,128,0.04); font-size:12px; opacity:0.88;'
 			}, [
@@ -1053,7 +1094,8 @@ return view.extend({
 					String.format(_('Active: %s · %d NFT + %d Xray rules · %s · Fallback DNS: %s (%s)'),
 						presetLabels[curPreset] || curPreset || _('Custom'),
 						nftCount, xrayCount, curStrategy,
-						fbRouteLbl, fbAddr))
+						fbRouteLbl, fbAddr)),
+				!isGlobalMode ? updateRuleSubBtn : ''
 			]));
 
 			if (isGlobalMode) {

@@ -3,19 +3,45 @@
 		"description": "Grant access to homeproxy configuration",
 		"read": {
 			"file": {
-				"/etc/homeproxy/scripts/update_subscriptions.uc": [ "exec" ],
 				"/var/run/homeproxy/homeproxy.log": [ "read" ],
 				"/var/run/homeproxy/xray-c.log": [ "read" ]
 			},
 			"ubus": {
 				"service": [ "list" ],
-				"luci.homeproxy": [ "*" ]
+				"luci.homeproxy": [
+					"acllist_read",
+					"xray_generator",
+					"xray_get_features",
+					"resources_get_version",
+					"egress_ip",
+					"latency_check",
+					"runtime_status",
+					"node_tcping",
+					"geo_lookup",
+					"mode_status"
+				]
 			},
 			"uci": [ "homeproxy" ]
 		},
 		"write": {
 			"file": {
+				"/etc/homeproxy/scripts/update_subscriptions.uc": [ "exec" ],
 				"/tmp/homeproxy_certificate.tmp": [ "write" ]
+			},
+			"ubus": {
+				"luci.homeproxy": [
+					"acllist_write",
+					"certificate_write",
+					"log_clean",
+					"resources_update",
+					"set_main_node",
+					"service_action",
+					"set_mode",
+					"conntrack_flush",
+					"bind_dhcp_lease",
+					"update_rule_subs",
+					"preset_apply"
+				]
 			},
 			"uci": [ "homeproxy" ]
 		}

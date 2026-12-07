@@ -13,6 +13,7 @@ while true; do
 	sleep 180
 	for i in "$main_log_file" "$xrayc_log_file"; do
 		[ -s "$i" ] || continue
-		[ "$(( $(ls -l "$i" | awk -F ' ' '{print $5}') / 1024 >= log_max_size))" -eq "0" ] || echo "" > "$i"
+		size="$(wc -c < "$i" 2>/dev/null || echo 0)"
+		[ "$(( ${size:-0} / 1024 ))" -lt "$log_max_size" ] || : > "$i"
 	done
 done
