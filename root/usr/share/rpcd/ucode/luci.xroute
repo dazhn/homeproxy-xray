@@ -1,0 +1,1597 @@
+#!/usr/bin/ucode
+/*
+ * SPDX-License-Identifier: GPL-2.0-only
+ *
+ * Copyright (C) 2023-2024 ImmortalWrt.org
+ */
+
+'use strict';
+
+import { access, error, lstat, open, popen, readfile, stat, unlink, writefile } from 'fs';
+import { md5 } from 'digest';
+import { addrinfo, create as sock_create, poll, POLLIN, POLLOUT, SOCK_DGRAM, SOCK_NONBLOCK, SOCK_STREAM, SOL_SOCKET, SO_ERROR, SO_MARK } from 'socket';
+
+function sock_connect_nb(s, addr, timeout_ms) {
+	if (s.connect(addr))
+		return true;
+	const ev = poll(timeout_ms, [s, POLLOUT]);
+	if (ev && length(ev) && (ev[0][1] & POLLOUT))
+		return s.getopt(SOL_SOCKET, SO_ERROR) === 0;
+	return false;
+}
+
+function sock_recv_timeout(s, maxlen, timeout_ms) {
+	const ev = poll(timeout_ms, [s, POLLIN]);
+	if (ev && length(ev) && (ev[0][1] & POLLIN))
+		return s.recv(maxlen);
+	return null;
+}
+import { cursor } from 'uci';
+
+/* Kanged from ucode/luci */
+function shellquote(s) {
+	return `'${replace(s, "'", "'\\''")}'`;
+}
+
+function hasKernelModule(kmod) {
+	return (system(sprintf('[ -e "/lib/modules/$(uname -r)"/%s ]', shellquote(kmod))) === 0);
+}
+
+const XR_DIR = '/etc/xroute';
+const RUN_DIR = '/var/run/xroute';
+
+function get_mode_status() {
+	const has_geoip = !!(access(`${XR_DIR}/resources/geoip.dat`) || access('/usr/share/xray/geoip.dat'));
+	const has_geosite = !!(access(`${XR_DIR}/resources/geosite.dat`) || access('/usr/share/xray/geosite.dat'));
+	const uci = cursor();
+	uci.load('xroute');
+	const configured = (uci.get('xroute', 'config', 'routing_mode') === 'global') ? 'global' : 'proxy';
+	const forced_global = (!has_geoip || !has_geosite);
+	const effective_mode = (configured === 'global' || forced_global) ? 'global' : 'proxy';
+	return {
+		mode: configured,
+		effective_mode,
+		forced_global,
+		has_geoip,
+		has_geosite
+	};
+}
+
+function detect_region_from_env(browser_lang) {
+	const uci = cursor();
+	uci.load('luci');
+	let lang = lc(trim('' + (uci.get('luci', 'main', 'lang') || '')));
+	if (!length(lang) || lang === 'auto')
+		lang = lc(trim('' + (browser_lang || '')));
+
+	if (match(lang, /^zh/)) return 'china';
+	if (match(lang, /^fa/)) return 'ir';
+	if (match(lang, /^ru/)) return 'ru';
+	if (match(lang, /^tk/)) return 'tm';
+	if (match(lang, /^tr/)) return 'tr';
+	if (match(lang, /^id/)) return 'id';
+	if (match(lang, /^vi/)) return 'vn';
+	if (match(lang, /^be/)) return 'by';
+
+	uci.load('system');
+	let zn = '', tz = '';
+	uci.foreach('system', 'system', (s) => {
+		if (!length(zn) && s.zonename) zn = trim('' + s.zonename);
+		if (!length(tz) && s.timezone) tz = trim('' + s.timezone);
+	});
+	const znl = lc(zn);
+	if (match(znl, /shanghai|chongqing|harbin|urumqi|hong.kong|macau/) || match(tz, /^CST-8/)) return 'china';
+	if (match(znl, /tehran/) || match(tz, /^IRST/)) return 'ir';
+	if (match(znl, /moscow|samara|kaliningrad|volgograd|yekaterinburg|omsk|novosibirsk|krasnoyarsk|irkutsk|yakutsk|vladivostok|magadan|kamchatka/) || match(tz, /^MSK/)) return 'ru';
+	if (match(znl, /ashgabat/)) return 'tm';
+	if (match(znl, /istanbul/)) return 'tr';
+	if (match(znl, /jakarta|makassar|jayapura|pontianak/)) return 'id';
+	if (match(znl, /ho.chi.minh|saigon/)) return 'vn';
+	if (match(znl, /minsk/)) return 'by';
+
+	return null;
+}
+
+const methods = {
+	acllist_read: {
+		args: { type: 'type' },
+		call: function(req) {
+			if (index(['direct_list', 'proxy_list'], req.args?.type) === -1)
+				return { content: null, error: 'illegal type' };
+
+			const filecontent = readfile(`${XR_DIR}/resources/${req.args?.type}.txt`);
+			return { content: filecontent };
+		}
+	},
+	acllist_write: {
+		args: { type: 'type', content: 'content' },
+		call: function(req) {
+			if (index(['direct_list', 'proxy_list'], req.args?.type) === -1)
+				return { result: false, error: 'illegal type' };
+
+			const file = `${XR_DIR}/resources/${req.args?.type}.txt`;
+			let content = req.args?.content;
+
+			/* Sanitize content */
+			if (content) {
+				content = trim(content);
+				content = replace(content, /\r\n?/g, '\n');
+				if (!match(content, /\n$/))
+					content += '\n';
+			}
+
+			system(`mkdir -p ${XR_DIR}/resources`);
+			writefile(file, content);
+
+			return { result: true };
+		}
+	},
+
+	certificate_write: {
+		args: { filename: 'filename' },
+		call: function(req) {
+			const writeCertificate = (filename, priv) => {
+				const tmpcert = '/tmp/xroute_certificate.tmp';
+				const filestat = lstat(tmpcert);
+
+				if (!filestat || filestat.type !== 'file' || filestat.size <= 0) {
+					system(`rm -f ${tmpcert}`);
+					return { result: false, error: 'empty certificate file' };
+				}
+
+				let filecontent = readfile(tmpcert);
+				if (index(filecontent, '\0') !== -1) {
+					system(`rm -f ${tmpcert}`);
+					return { result: false, error: 'illegal file type: binary' };
+				}
+
+				/* Kanged from luci-proto-openconnect */
+				const beg = priv ? /^-----BEGIN (RSA|EC) PRIVATE KEY-----$/ : /^-----BEGIN CERTIFICATE-----$/,
+				      end = priv ? /^-----END (RSA|EC) PRIVATE KEY-----$/ : /^-----END CERTIFICATE-----$/,
+				      lines = filter(split(replace(trim(filecontent), /\r\n?/g, '\n'), '\n'), (l) => length(l) > 0);
+				let in_block = false, blocks = 0, valid_pem = true;
+
+				for (let i = 0; i < length(lines); i++) {
+					const l = lines[i];
+					if (!in_block) {
+						if (match(l, beg)) {
+							in_block = true;
+						} else {
+							valid_pem = false;
+							break;
+						}
+					} else if (match(l, end)) {
+						in_block = false;
+						blocks++;
+					} else if (!match(l, /^[A-Za-z0-9+\/=]+$/) || !b64dec(l)) {
+						valid_pem = false;
+						break;
+					}
+				}
+
+				if (!valid_pem || in_block || blocks === 0) {
+					system(`rm -f ${tmpcert}`);
+					return { result: false, error: 'this does not look like a correct PEM file' };
+				}
+
+				/* Sanitize certificate */
+				filecontent = trim(filecontent);
+				filecontent = replace(filecontent, /\r\n?/g, '\n');
+				if (!match(filecontent, /\n$/))
+					filecontent += '\n';
+
+				system(`mkdir -p ${XR_DIR}/certs`);
+				writefile(`${XR_DIR}/certs/${filename}.pem`, filecontent);
+				system(`rm -f ${tmpcert}`);
+
+				return { result: true };
+			};
+
+			const filename = req.args?.filename;
+			if (filename === 'client_ca')
+				return writeCertificate(filename, false);
+			return { result: false, error: 'illegal certificate filename' };
+		}
+	},
+
+	log_clean: {
+		args: { type: 'type' },
+		call: function(req) {
+			const t = req.args?.type;
+			if (!(t in ['xroute', 'xray-c', 'merged', 'all']))
+				return { result: false, error: 'illegal type' };
+
+			const targets = (t === 'merged' || t === 'all') ? ['xroute', 'xray-c'] : [t];
+			let cleaned_xray = false;
+			for (let name in targets) {
+				const p = `${RUN_DIR}/${name}.log`;
+				if (lstat(p)) {
+					writefile(p, '');
+					if (name === 'xray-c')
+						cleaned_xray = true;
+				}
+			}
+			if (cleaned_xray && access('/usr/bin/xray')) {
+				const uci = cursor();
+				uci.load('xroute');
+				const raw_port = int(uci.get('xroute', 'infra', 'api_port'));
+				const api_port = (raw_port >= 1 && raw_port <= 65535) ? raw_port : 5329;
+				system(`/usr/bin/xray api restartlogger --server=127.0.0.1:${api_port} -t 2 >/dev/null 2>&1`);
+			}
+			return { result: true };
+		}
+	},
+
+	merged_log_read: {
+		call: function() {
+			const entries = [];
+			let seq = 0;
+
+			function ingest(path, tag) {
+				const fd = open(path, 'r');
+				if (!fd)
+					return;
+				let last_ts = '0000-00-00 00:00:00.000000';
+				for (let line = fd.read('line'); length(line); line = fd.read('line')) {
+					const s = replace(line, /[\r\n]+$/, '');
+					if (!length(s))
+						continue;
+					let ts_key = last_ts;
+					const m = match(s, /^([0-9]{4})[-\/]([0-9]{2})[-\/]([0-9]{2}) ([0-9]{2}:[0-9]{2}:[0-9]{2})(\.[0-9]+)?/);
+					if (m) {
+						ts_key = `${m[1]}-${m[2]}-${m[3]} ${m[4]}${m[5] || '.000000'}`;
+						last_ts = ts_key;
+					}
+					push(entries, {
+						ts: ts_key,
+						seq: ++seq,
+						text: `[${tag}] ${s}`
+					});
+				}
+				fd.close();
+			}
+
+			ingest(`${RUN_DIR}/xroute.log`, 'XR');
+			ingest(`${RUN_DIR}/xray-c.log`, 'XRAY');
+
+			sort(entries, (a, b) => (a.ts === b.ts) ? (a.seq - b.seq) : ((a.ts < b.ts) ? -1 : 1));
+			const start = (length(entries) > 400) ? (length(entries) - 400) : 0;
+			const out = [];
+			for (let i = start; i < length(entries); i++)
+				push(out, entries[i].text);
+
+			return { content: join('\n', out) };
+		}
+	},
+
+	xray_generator: {
+		args: { type: 'type', params: 'params' },
+		call: function(req) {
+			if (!(req.args?.type in ['uuid', 'reality-keypair']))
+				return { result: false, error: 'illegal type' };
+
+			const type = req.args?.type;
+			let result = {};
+
+			let cmd;
+			if (type === 'uuid')
+				cmd = '/usr/bin/xray uuid';
+			else if (type === 'reality-keypair')
+				cmd = '/usr/bin/xray x25519';
+
+			const fd = popen(cmd);
+			if (fd) {
+				for (let line = fd.read('line'); length(line); line = fd.read('line')) {
+					if (type === 'uuid')
+						result.uuid = trim(line);
+					else if (type === 'reality-keypair') {
+						let priv = match(trim(line), /PrivateKey: (.*)/);
+						if (priv)
+							result.private_key = priv[1];
+						let pub = match(trim(line), /(Password \()?PublicKey\)?: (.*)/);
+						if (pub)
+							result.public_key = pub[2];
+					}
+				}
+
+				fd.close();
+			}
+
+			return { result };
+		}
+	},
+
+	xray_get_features: {
+		call: function() {
+			let features = {
+				with_quic: true,
+				with_utls: true,
+				with_grpc: true,
+				with_wireguard: true
+			};
+
+			const fd = popen('/usr/bin/xray version');
+			if (fd) {
+				let line = fd.read('line');
+				if (length(line)) {
+					let ver = match(trim(line), /^Xray ([^ \t]+)/);
+					if (ver)
+						features.version = ver[1];
+				}
+				fd.close();
+			}
+
+			features.xr_has_ip_full = access('/usr/libexec/ip-full');
+			features.xr_has_tproxy = hasKernelModule('nft_tproxy.ko') || access('/etc/modules.d/nft-tproxy');
+			features.xr_has_conntrack = !!(access('/usr/sbin/conntrack') || access('/usr/bin/conntrack'));
+
+			const meminfo = readfile('/proc/meminfo');
+			if (meminfo) {
+				const mm = match(meminfo, /MemTotal:[ \t]+([0-9]+)[ \t]+kB/);
+				if (mm)
+					features.mem_total_mb = int(int(mm[1]) / 1024);
+			}
+
+			return features;
+		}
+	},
+
+	resources_get_version: {
+		args: { type: 'type' },
+		call: function(req) {
+			const rtype = req.args?.type;
+			if (!(rtype in ['geoip', 'geosite']))
+				return { version: null, error: 'illegal type' };
+
+			let st_info = null;
+			const st_raw = trim(readfile(`${RUN_DIR}/update_resources-${rtype}.status`));
+			if (st_raw) {
+				try { st_info = json(st_raw); } catch (e) {}
+			}
+			const upd_state = st_info?.state || 'idle';
+			const upd_code = (st_info && st_info.code != null) ? st_info.code : null;
+			const upd_region = st_info?.auto_region || null;
+
+			const ver = trim(readfile(`${XR_DIR}/resources/${rtype}.ver`));
+			if (ver && length(ver) > 0)
+				return { version: ver, error: null, update_state: upd_state, update_code: upd_code, auto_region: upd_region };
+
+			const ext = (rtype in ['geoip', 'geosite']) ? 'dat' : 'txt';
+			const st = stat(`${XR_DIR}/resources/${rtype}.${ext}`);
+			if (st && st.size > 0 && st.mtime) {
+				const lt = localtime(st.mtime);
+				const dateStr = sprintf('%04d-%02d-%02d (local)', lt.year, lt.mon, lt.mday);
+				return { version: dateStr, error: null, update_state: upd_state, update_code: upd_code, auto_region: upd_region };
+			}
+
+			return { version: null, error: error() || 'not found', update_state: upd_state, update_code: upd_code, auto_region: upd_region };
+		}
+	},
+	resources_update: {
+		args: { type: 'type', lang: 'lang', async: 'async' },
+		call: function(req) {
+			const raw_type = req.args?.type;
+			if (!(raw_type in ['geoip', 'geosite']))
+				return { status: 255, error: 'illegal type' };
+			const was_forced = get_mode_status().forced_global;
+			const rtype = shellquote(raw_type);
+			if (req.args?.async === '1') {
+				const detected = was_forced ? (detect_region_from_env(req.args?.lang) || '') : '';
+				const st_file = `${RUN_DIR}/update_resources-${raw_type}.status`;
+				const cur_st = trim(readfile(st_file));
+				if (cur_st && index(cur_st, '"running"') >= 0) {
+					const lock_rc = system(`flock -n ${shellquote(`${RUN_DIR}/update_resources-${raw_type}.lock`)} true 2>/dev/null`);
+					if (lock_rc !== 0)
+						return { status: 2, async: true };
+				}
+				writefile(st_file, '{"state":"running","code":100}\n');
+				const post_cmd = `(
+					${XR_DIR}/scripts/update_resources.sh ${rtype}
+					rc=$?
+					if [ "$rc" = "0" ] || [ "$rc" = "3" ]; then
+						reloaded=0
+						if [ "${was_forced ? '1' : '0'}" = "1" ] && [ -s ${XR_DIR}/resources/geoip.dat ] && [ -s ${XR_DIR}/resources/geosite.dat ]; then
+							cur_preset="$(uci -q get xroute.config.routing_preset || true)"
+							if [ -z "$cur_preset" ] || [ "$cur_preset" = "global" ]; then
+								if [ -n ${shellquote(detected)} ]; then
+									if ucode -S ${XR_DIR}/scripts/apply_preset.uc ${shellquote(detected)} '-'; then
+										printf '{"state":"done","code":%d,"auto_region":"%s"}\\n' "$rc" ${shellquote(detected)} > ${shellquote(st_file)}
+										/etc/init.d/xroute reload >/dev/null 2>&1 </dev/null &
+										reloaded=1
+									fi
+								fi
+							fi
+						fi
+						if [ "$rc" = "0" ] && [ "$reloaded" = "0" ] && [ "$(uci -q get xroute.config.enabled)" = "1" ]; then
+							(/etc/init.d/xroute fast_reload_xray || /etc/init.d/xroute reload) >/dev/null 2>&1 </dev/null &
+						fi
+					fi
+				) >/dev/null 2>&1 </dev/null &`;
+				system(post_cmd);
+				return { status: 100, async: true };
+			}
+			const exit_code = system(`${XR_DIR}/scripts/update_resources.sh ${rtype}`);
+			let auto_region = null;
+			let geo_ready = false;
+			if (exit_code === 0 || exit_code === 3) {
+				let reloaded = false;
+				const now_st = get_mode_status();
+				if (was_forced && !now_st.forced_global) {
+					geo_ready = true;
+					const uci = cursor();
+					uci.load('xroute');
+					const cur_preset = uci.get('xroute', 'config', 'routing_preset') || '';
+					if (!length(cur_preset) || cur_preset === 'global') {
+						const detected = detect_region_from_env(req.args?.lang);
+						if (detected) {
+							const rc = system(`ucode -S ${XR_DIR}/scripts/apply_preset.uc ${shellquote(detected)} '-'`);
+							if (rc === 0) {
+								auto_region = detected;
+								system('(/etc/init.d/xroute reload >/dev/null 2>&1 </dev/null) &');
+								reloaded = true;
+							}
+						}
+					}
+				}
+				if (exit_code === 0 && !reloaded) {
+					const uci2 = cursor();
+					uci2.load('xroute');
+					if (uci2.get('xroute', 'config', 'enabled') === '1')
+						system('((/etc/init.d/xroute fast_reload_xray || /etc/init.d/xroute reload) >/dev/null 2>&1 </dev/null) &');
+				}
+			}
+			return { status: exit_code, auto_region, geo_ready };
+		}
+	},
+
+	egress_ip: {
+		call: function() {
+			const uci = cursor();
+			uci.load('xroute');
+			const raw_port = int(uci.get('xroute', 'infra', 'http_port'));
+			const http_port = (raw_port >= 1 && raw_port <= 65535) ? raw_port : 5334;
+			const proxy_arg = `-x http://127.0.0.1:${http_port}`;
+
+			let raw = '';
+			const fd = popen(`curl -s --max-time 6 ${proxy_arg} -A "Mozilla/5.0" "https://api.ip.sb/geoip" 2>/dev/null`);
+			if (fd) {
+				raw = trim(fd.read('all') || '');
+				fd.close();
+			}
+			try {
+				const j = json(raw);
+				if (j && j.ip) {
+					return {
+						ok: true,
+						ip: j.ip,
+						cc: j.country_code || '',
+						country: j.country || '',
+						isp: j.isp || j.organization || ''
+					};
+				}
+			} catch (e) {}
+
+			const fd2 = popen(`curl -s --max-time 6 ${proxy_arg} "http://ip-api.com/json/?fields=status,countryCode,country,query,isp" 2>/dev/null`);
+			if (fd2) {
+				raw = trim(fd2.read('all') || '');
+				fd2.close();
+			}
+			try {
+				const j2 = json(raw);
+				if (j2 && j2.status === 'success' && j2.query) {
+					return {
+						ok: true,
+						ip: j2.query,
+						cc: j2.countryCode || '',
+						country: j2.country || '',
+						isp: j2.isp || ''
+					};
+				}
+			} catch (e) {}
+
+			return { ok: false, error: 'lookup failed' };
+		}
+	},
+
+	latency_check: {
+		args: { site: 'site' },
+		call: function(req) {
+			let url, curl_flags = '-sL', max_time = 8;
+			let use_proxy = false;
+			switch (req.args?.site) {
+			case 'baidu':
+				url = 'http://www.baidu.com';
+				curl_flags = '-sI -4';
+				max_time = 5;
+				break;
+			case 'google':
+				url = 'http://connectivitycheck.gstatic.com/generate_204';
+				curl_flags = '-s';
+				max_time = 5;
+				use_proxy = true;
+				break;
+			case 'gemini':
+				url = 'https://gemini.google.com/app';
+				use_proxy = true;
+				break;
+			default:
+				return { ok: false, code: 0, ms: 0, error: 'illegal site' };
+			}
+
+			let proxy_arg = '';
+			if (use_proxy) {
+				const uci = cursor();
+				uci.load('xroute');
+				if (uci.get('xroute', 'config', 'enabled') === '1') {
+					const raw_port = int(uci.get('xroute', 'infra', 'http_port'));
+					const http_port = (raw_port >= 1 && raw_port <= 65535) ? raw_port : 5334;
+					proxy_arg = `-x http://127.0.0.1:${http_port}`;
+				}
+			}
+
+			let out = '';
+			const fd = popen(`curl ${curl_flags} -o /dev/null -w '%{http_code} %{time_total}' ${proxy_arg} --max-time ${max_time} ${shellquote(url)} 2>/dev/null`);
+			if (fd) {
+				out = trim(fd.read('all') || '');
+				fd.close();
+			}
+
+			const m = match(out, /^([0-9]+)[ \t]+([0-9]+(\.[0-9]+)?)/);
+			const code = m ? (int(m[1]) || 0) : 0;
+			let ms = 0;
+			if (m && m[2]) {
+				const tparts = split(m[2], '.');
+				ms = (int(tparts[0]) || 0) * 1000 + (int(substr((tparts[1] || '') + '000', 0, 3)) || 0);
+			}
+
+			return { ok: (code >= 200 && code < 400), code, ms };
+		}
+	},
+
+	update_subscriptions: {
+		call: function() {
+			const rc = system(`${XR_DIR}/scripts/update_subscriptions.uc </dev/null >/dev/null 2>&1`);
+			return { ok: (rc === 0), result: (rc === 0), code: rc };
+		}
+	},
+
+	set_main_node: {
+		args: { node: 'node', reload: 'reload' },
+		call: function(req) {
+			const node = req.args?.node;
+			if (!node || !match(node, /^[A-Za-z0-9_]+$/))
+				return { result: false, error: 'illegal node identifier' };
+
+			const uci = cursor();
+			uci.load('xroute');
+			if (uci.get('xroute', node) !== 'node')
+				return { result: false, error: 'node not found' };
+
+			if (!uci.get('xroute', 'config'))
+				uci.set('xroute', 'config', 'xroute');
+			uci.set('xroute', 'config', 'main_node', node);
+
+			const bal_strategy = uci.get('xroute', 'config', 'balancer_strategy') || 'disabled';
+			const cur_nodes = uci.get('xroute', 'config', 'proxy_nodes');
+			const next_nodes = [node];
+			if (bal_strategy !== 'disabled' && type(cur_nodes) === 'array') {
+				for (let n in cur_nodes)
+					if (n && n !== node && index(next_nodes, n) === -1)
+						push(next_nodes, n);
+			}
+			uci.set('xroute', 'config', 'proxy_nodes', next_nodes);
+
+			if (!uci.get('xroute', 'preset_main'))
+				uci.set('xroute', 'preset_main', 'routing_node');
+			uci.set('xroute', 'preset_main', 'label', 'Primary Proxy Node');
+			uci.set('xroute', 'preset_main', 'enabled', '1');
+			uci.set('xroute', 'preset_main', 'node', node);
+			uci.delete('xroute', 'preset_main', 'urltest_nodes');
+
+			uci.set('xroute', 'config', 'enabled', '1');
+
+			uci.commit('xroute');
+
+			const should_reload = req.args?.reload;
+			let hot_switched = false;
+			if (should_reload === true || should_reload === '1' || should_reload === 1 || should_reload === 'true') {
+				const hot_rc = system(`/usr/bin/ucode -S ${shellquote(XR_DIR + '/scripts/xray_hot.uc')} switch ${shellquote(node)} >/dev/null 2>&1`);
+				if (hot_rc === 0) {
+					hot_switched = true;
+				} else {
+					system('(/etc/init.d/xroute reload >/dev/null 2>&1 </dev/null) &');
+				}
+			}
+
+			return { result: true, hot: hot_switched };
+		}
+	},
+
+	node_hot_op: {
+		args: { action: 'action', node: 'node' },
+		call: function(req) {
+			const action = req.args?.action;
+			const node = req.args?.node;
+			if (!(action in ['switch', 'upsert', 'remove']) || !node || !match(node, /^[A-Za-z0-9_]+$/))
+				return { result: false, hot: false, error: 'illegal arguments' };
+
+			const rc = system(`/usr/bin/ucode -S ${shellquote(XR_DIR + '/scripts/xray_hot.uc')} ${shellquote(action)} ${shellquote(node)} >/dev/null 2>&1`);
+			return { result: (rc === 0), hot: (rc === 0) };
+		}
+	},
+
+	service_action: {
+		args: { action: 'action' },
+		call: function(req) {
+			const action = req.args?.action;
+			if (!(action in ['reload', 'start', 'stop', 'reload_if_running', 'smart_reload']))
+				return { result: false, error: 'illegal action' };
+
+			const uci = cursor();
+			uci.load('xroute');
+			if (action === 'smart_reload') {
+				if (uci.get('xroute', 'config', 'enabled') !== '1')
+					return { result: true, apply_mode: 'stopped' };
+				const fd = popen(`/usr/bin/ucode -S ${shellquote(XR_DIR + '/scripts/xray_hot.uc')} smart_apply 2>/dev/null`);
+				const raw = fd ? trim(fd.read('all') || '') : '';
+				if (fd) fd.close();
+				let mode = 'full';
+				try {
+					const obj = json(raw);
+					if (obj && obj.mode)
+						mode = obj.mode;
+				} catch (e) {
+					system('(/etc/init.d/xroute reload >/dev/null 2>&1 </dev/null) &');
+				}
+				return { result: true, apply_mode: mode, hot: (mode === 'hot') };
+			}
+			if (action === 'reload_if_running') {
+				if (uci.get('xroute', 'config', 'enabled') === '1')
+					system('(/etc/init.d/xroute reload >/dev/null 2>&1 </dev/null) &');
+				return { result: true };
+			}
+
+			uci.set('xroute', 'config', 'enabled', (action === 'stop') ? '0' : '1');
+			uci.commit('xroute');
+
+			system(`(/etc/init.d/xroute ${action} >/dev/null 2>&1 </dev/null) &`);
+			return { result: true };
+		}
+	},
+
+	conntrack_flush: {
+		call: function() {
+			if (!access('/usr/sbin/conntrack') && !access('/usr/bin/conntrack'))
+				return { result: false, error: 'conntrack binary not installed' };
+			const rc = system('conntrack -F >/dev/null 2>&1');
+			return { result: (rc === 0), error: (rc === 0) ? null : 'conntrack -F failed' };
+		}
+	},
+
+	runtime_status: {
+		call: function() {
+			let pid = 0, rss_mb = 0, user = '';
+			const fd = popen('pidof xray 2>/dev/null');
+			if (fd) {
+				const raw = trim(fd.read('all') || '');
+				fd.close();
+				const first = split(raw, /[ \t\r\n]+/)[0];
+				pid = int(first) || 0;
+			}
+			if (pid > 0) {
+				const st = readfile(`/proc/${pid}/status`) || '';
+				const m_rss = match(st, /VmRSS:[ \t]+([0-9]+)[ \t]+kB/);
+				if (m_rss)
+					rss_mb = int((int(m_rss[1]) + 512) / 1024);
+				const m_uid = match(st, /Uid:[ \t]+([0-9]+)/);
+				if (m_uid) {
+					const uid = int(m_uid[1]);
+					user = (uid === 0) ? 'root' : ((uid === 533) ? 'xroute' : `uid:${uid}`);
+				}
+			}
+			let dns_guard_active = false;
+			const dfd = popen('find /tmp -maxdepth 3 -name redirect-dns.conf 2>/dev/null');
+			if (dfd) {
+				dns_guard_active = length(trim(dfd.read('all') || '')) > 0;
+				dfd.close();
+			}
+			const uci = cursor();
+			uci.load('xroute');
+			const bal_strategy = uci.get('xroute', 'config', 'balancer_strategy') || 'disabled';
+			const raw_pool = uci.get('xroute', 'config', 'proxy_nodes');
+			const pool_count = (type(raw_pool) === 'array') ? length(raw_pool) : (raw_pool ? 1 : 0);
+			return {
+				running: pid > 0,
+				pid,
+				rss_mb,
+				user,
+				dns_guard_active,
+				balancer_strategy: bal_strategy,
+				balancer_pool_size: pool_count
+			};
+		}
+	},
+
+	geo_lookup: {
+		args: { query: 'query', action: 'action' },
+		call: function(req) {
+			const act = req.args?.action || 'all';
+			let raw_q = trim('' + (req.args?.query || ''));
+			raw_q = replace(raw_q, /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//, '');
+			raw_q = replace(raw_q, /[\/?#].*$/, '');
+			raw_q = replace(raw_q, /^.*@/, '');
+			if (match(raw_q, /^\[([^\]]+)\](:[0-9]+)?$/))
+				raw_q = replace(raw_q, /^\[([^\]]+)\](:[0-9]+)?$/, '$1');
+			else if (!match(raw_q, /:.*:/))
+				raw_q = replace(raw_q, /:[0-9]+$/, '');
+			raw_q = replace(raw_q, /\.+$/, '');
+			const q = lc(trim(raw_q));
+			if (!length(q) || !match(q, /^[a-z0-9.:-]+$/))
+				return { ok: false, error: 'invalid domain or IP' };
+
+			const is_ip = !!match(q, /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) || (index(q, ':') !== -1);
+			const matches = [];
+			const lists = [];
+			const matched_geosites = {};
+
+			const uci = cursor();
+			uci.load('xroute');
+
+			function to_arr(v) {
+				if (type(v) === 'array') return v;
+				return (v != null && '' + v !== '') ? ['' + v] : [];
+			}
+
+			function match_domain_entry(dom, raw_entry) {
+				const e = trim('' + (raw_entry || ''));
+				if (!length(e)) return false;
+				const le = lc(e);
+				if (substr(le, 0, 5) === 'full:') {
+					return dom === substr(le, 5);
+				} else if (substr(le, 0, 7) === 'domain:') {
+					const bare = substr(le, 7);
+					return dom === bare || (length(dom) > length(bare) && substr(dom, length(dom) - length(bare) - 1) === '.' + bare);
+				} else if (substr(le, 0, 8) === 'keyword:') {
+					const kw = substr(le, 8);
+					return length(kw) > 0 && index(dom, kw) !== -1;
+				} else if (substr(le, 0, 7) === 'regexp:') {
+					try {
+						return !!match(dom, regexp(substr(e, 7)));
+					} catch (err) {
+						return false;
+					}
+				} else if (substr(le, 0, 8) === 'geosite:' || substr(le, 0, 4) === 'ext:') {
+					return false;
+				}
+				return dom === le || (length(dom) > length(le) && substr(dom, length(dom) - length(le) - 1) === '.' + le);
+			}
+
+			function read_rule_file_domains(path) {
+				const content = readfile(path);
+				if (!content) return [];
+				const out = [];
+				for (let raw_line in split(content, /[\r\n]/)) {
+					const line = trim(replace(raw_line, /[ \t]*#.*$/, ''));
+					if (!length(line)) continue;
+					if (match(line, /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(\/[0-9]+)?$/) || index(line, ':') !== -1 && !match(line, /^(full|domain|keyword|regexp|geosite|ext):/))
+						continue;
+					push(out, line);
+				}
+				return out;
+			}
+
+			if (act === 'all' || act === 'match') {
+				if (is_ip) {
+					const is_v6 = (index(q, ':') !== -1);
+					const force_check = system(`nft get element inet xroute ${is_v6 ? 'xroute_force_proxy_v6' : 'xroute_force_proxy_v4'} '{ ${q} }' >/dev/null 2>&1`);
+					if (force_check === 0)
+						push(lists, 'K1:force_proxy (kernel)');
+				} else {
+					/* Collect geosite tags referenced in enabled Xray routing rules + common tags */
+					const want_base = { cn: true, gfw: true, greatfire: true, google: true, private: true };
+					const want_tags = { cn: true, gfw: true, greatfire: true, google: true, private: true };
+					const add_gs_tag = (raw_t) => {
+						const t = lc(trim('' + (raw_t || '')));
+						if (!length(t)) return;
+						want_tags[t] = true;
+						const at = index(t, '@');
+						want_base[(at !== -1) ? substr(t, 0, at) : t] = true;
+					};
+					uci.foreach('xroute', 'routing_rule', (cfg) => {
+						if (cfg.enabled !== '1' || cfg.engine === 'nft')
+							return;
+						for (let gs in to_arr(cfg.geosite))
+							add_gs_tag(gs);
+						for (let d in to_arr(cfg.domains)) {
+							const ld = lc(trim('' + d));
+							if (substr(ld, 0, 8) === 'geosite:')
+								add_gs_tag(substr(ld, 8));
+						}
+					});
+
+					const gs_path = access(`${XR_DIR}/resources/geosite.dat`)
+						? `${XR_DIR}/resources/geosite.dat`
+						: (access('/usr/share/xray/geosite.dat') ? '/usr/share/xray/geosite.dat' : null);
+					if (gs_path) {
+						const buf = readfile(gs_path);
+						if (buf) {
+							const n = length(buf);
+							let pos = 0;
+							function rvar() {
+								let v = 0, s = 0;
+								while (pos < n) {
+									const b = ord(buf, pos++);
+									v |= (b & 0x7f) << s;
+									if (!(b & 0x80)) return v;
+									s += 7;
+								}
+								return v;
+							}
+							const q_parts = split(q, '.');
+							const q_suffixes = [];
+							for (let i = 0; i < length(q_parts); i++) {
+								const suf = join('.', slice(q_parts, i));
+								if (length(suf) > 0 && length(suf) < 128)
+									push(q_suffixes, suf);
+							}
+							function record_gs_hit(cc, chunk, after_pos) {
+								if (!matched_geosites[cc]) {
+									matched_geosites[cc] = true;
+									if (want_tags[cc])
+										push(lists, 'geosite:' + cc);
+								}
+								/* Parse any immediately following Attribute messages (field 3, wire 2 = 0x1a) */
+								let ap = after_pos;
+								const clen = length(chunk);
+								let guard_a = 0;
+								while (ap + 2 < clen && ord(chunk, ap) === 0x1a && guard_a++ < 16) {
+									const alen = ord(chunk, ap + 1);
+									if (alen >= 128 || ap + 2 + alen > clen) break;
+									if (alen >= 2 && ord(chunk, ap + 2) === 0x0a) {
+										const klen = ord(chunk, ap + 3);
+										if (klen < 128 && ap + 4 + klen <= ap + 2 + alen) {
+											const ak = lc(substr(chunk, ap + 4, klen));
+											const full_tag = `${cc}@${ak}`;
+											if (!matched_geosites[full_tag]) {
+												matched_geosites[full_tag] = true;
+												if (want_tags[full_tag])
+													push(lists, 'geosite:' + full_tag);
+											}
+										}
+									}
+									ap += 2 + alen;
+								}
+							}
+							while (pos < n) {
+								const tag = rvar();
+								const twire = tag & 7;
+								if (twire !== 2) {
+									if (twire === 0) rvar();
+									else if (twire === 1) pos += 8;
+									else if (twire === 5) pos += 4;
+									else break;
+									continue;
+								}
+								const len = rvar();
+								const end = (pos + len <= n) ? (pos + len) : n;
+								if (tag === 10) {
+									let cc = '', p = pos;
+									if (p < end) {
+										pos = p;
+										const f = rvar();
+										if ((f & 7) === 2 && (f >> 3) === 1) {
+											const flen = rvar();
+											cc = lc(substr(buf, pos, flen));
+											p = pos + flen;
+										}
+									}
+									if (length(cc) && want_base[cc] && p < end) {
+										const chunk = substr(buf, p, end - p);
+										const clen = length(chunk);
+										/* Fast C-level scan for RootDomain (2), Full (3), Plain (0) matching any suffix of q */
+										for (let suf in q_suffixes) {
+											const needle = '\x12' + chr(length(suf)) + suf;
+											let rest = chunk, base_off = 0, guard = 0;
+											while (length(rest) && guard++ < 32) {
+												const idx = index(rest, needle);
+												if (idx === -1) break;
+												const abs_idx = base_off + idx;
+												let dtype = 0;
+												if (abs_idx >= 2 && ord(chunk, abs_idx - 2) === 8)
+													dtype = ord(chunk, abs_idx - 1);
+												if (dtype === 2 || (dtype === 3 && suf === q) || dtype === 0)
+													record_gs_hit(cc, chunk, abs_idx + length(needle));
+												base_off = abs_idx + 1;
+												rest = substr(rest, idx + 1);
+											}
+										}
+										/* Fast C-level scan for Regex (1) entries: \x08\x01\x12 <len> <pattern> */
+										let rrest = chunk, rbase = 0, rguard = 0;
+										while (length(rrest) && rguard++ < 256) {
+											const ridx = index(rrest, '\x08\x01\x12');
+											if (ridx === -1) break;
+											const abs_r = rbase + ridx;
+											const plen = (abs_r + 3 < clen) ? ord(chunk, abs_r + 3) : 0;
+											if (plen > 0 && plen < 128 && abs_r + 4 + plen <= clen) {
+												const pat = substr(chunk, abs_r + 4, plen);
+												try {
+													if (match(q, regexp(pat)))
+														record_gs_hit(cc, chunk, abs_r + 4 + plen);
+												} catch (e) {}
+											}
+											rbase = abs_r + 3;
+											rrest = substr(rrest, ridx + 3);
+										}
+									}
+								}
+								pos = end;
+							}
+						}
+					}
+				}
+
+				let nft_idx = 0;
+				const is_v6 = is_ip && (index(q, ':') !== -1);
+				uci.foreach('xroute', 'routing_rule', (cfg) => {
+					if (cfg.enabled !== '1')
+						return;
+					let cur_nft_idx = -1;
+					if (cfg.engine === 'nft') {
+						const has_ip = !!(length(to_arr(cfg.geoip)) || length(to_arr(cfg.ip_cidr)));
+						const has_l4 = !!(cfg.network === 'tcp' || cfg.network === 'udp' || length(to_arr(cfg.port)) || length(to_arr(cfg.port_range)));
+						if (has_ip || has_l4)
+							cur_nft_idx = nft_idx++;
+					}
+					let hit = false;
+					if (is_ip) {
+						for (let cidr in to_arr(cfg.ip_cidr)) {
+							if (lc(cidr) === q || lc(replace(cidr, /\/[0-9]+$/, '')) === q)
+								hit = true;
+						}
+						if (!hit && cur_nft_idx >= 0) {
+							const set_name = `xroute_nft_r${cur_nft_idx}_${is_v6 ? 'v6' : 'v4'}`;
+							if (system(`nft get element inet xroute ${set_name} '{ ${q} }' >/dev/null 2>&1`) === 0) {
+								hit = true;
+								const gtags = to_arr(cfg.geoip);
+								if (length(gtags)) {
+									for (let g in gtags) {
+										const lbl = `geoip:${lc(g)} (kernel)`;
+										if (index(lists, lbl) === -1)
+											push(lists, lbl);
+									}
+								} else {
+									const lbl = `nft:${cfg.label || cfg['.name']} (kernel)`;
+									if (index(lists, lbl) === -1)
+										push(lists, lbl);
+								}
+							}
+						}
+					} else if (cfg.engine !== 'nft') {
+						for (let d in to_arr(cfg.domains)) {
+							const ld = lc(trim('' + d));
+							if (substr(ld, 0, 8) === 'geosite:') {
+								if (matched_geosites[substr(ld, 8)]) { hit = true; break; }
+							} else if (match_domain_entry(q, d)) {
+								hit = true;
+								break;
+							}
+						}
+						if (!hit) {
+							for (let d in to_arr(cfg.domain))
+								if (match_domain_entry(q, 'full:' + d)) { hit = true; break; }
+						}
+						if (!hit) {
+							for (let d in to_arr(cfg.domain_suffix))
+								if (match_domain_entry(q, 'domain:' + d)) { hit = true; break; }
+						}
+						if (!hit) {
+							for (let d in to_arr(cfg.domain_keyword))
+								if (match_domain_entry(q, 'keyword:' + d)) { hit = true; break; }
+						}
+						if (!hit) {
+							for (let d in to_arr(cfg.domain_regex))
+								if (match_domain_entry(q, 'regexp:' + d)) { hit = true; break; }
+						}
+						if (!hit) {
+							for (let gs in to_arr(cfg.geosite)) {
+								if (matched_geosites[lc(trim('' + gs))]) { hit = true; break; }
+							}
+						}
+						if (!hit) {
+							for (let raw_u in to_arr(cfg.rule_list_url)) {
+								const u = trim('' + raw_u);
+								if (!length(u)) continue;
+								const cache_path = `${XR_DIR}/ruleset/sub_${md5(u)}.list`;
+								for (let fd in read_rule_file_domains(cache_path)) {
+									if (match_domain_entry(q, fd)) { hit = true; break; }
+								}
+								if (hit) break;
+							}
+						}
+						if (!hit && cfg.rule_list_path && !match(cfg.rule_list_path, /\.dat$/i)) {
+							for (let fd in read_rule_file_domains(trim('' + cfg.rule_list_path))) {
+								if (match_domain_entry(q, fd)) { hit = true; break; }
+							}
+						}
+					}
+					if (hit) {
+						push(matches, {
+							id: cfg['.name'],
+							label: cfg.label || cfg['.name'],
+							engine: cfg.engine || 'xray',
+							action: cfg.action || 'route',
+							outbound: cfg.outbound || 'direct-out',
+							dns_server: cfg.dns_server || 'auto'
+						});
+					}
+				});
+			}
+
+			function build_dns_query(dom) {
+				let pkt = '\x12\x34\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00';
+				for (let lbl in split(dom, '.')) {
+					if (!length(lbl) || length(lbl) > 63) continue;
+					pkt += chr(length(lbl)) + lbl;
+				}
+				return pkt + '\x00\x00\x01\x00\x01';
+			}
+
+			function parse_dns_a_answers(buf) {
+				const ips = [];
+				if (!buf || length(buf) < 12) return ips;
+				const n = length(buf);
+				const qd = (ord(buf, 4) << 8) | ord(buf, 5);
+				const an = (ord(buf, 6) << 8) | ord(buf, 7);
+				let pos = 12;
+				function skip_name() {
+					let guard = 0;
+					while (pos < n && guard++ < 64) {
+						const l = ord(buf, pos);
+						if (l === 0) { pos++; return; }
+						if ((l & 0xc0) === 0xc0) { pos += 2; return; }
+						pos += 1 + l;
+					}
+				}
+				for (let i = 0; i < qd && pos < n; i++) {
+					skip_name();
+					pos += 4;
+				}
+				for (let i = 0; i < an && pos + 10 <= n; i++) {
+					skip_name();
+					if (pos + 10 > n) break;
+					const rtype = (ord(buf, pos) << 8) | ord(buf, pos + 1);
+					const rdlen = (ord(buf, pos + 8) << 8) | ord(buf, pos + 9);
+					pos += 10;
+					if (rtype === 1 && rdlen === 4 && pos + 4 <= n) {
+						const ip = sprintf('%d.%d.%d.%d', ord(buf, pos), ord(buf, pos + 1), ord(buf, pos + 2), ord(buf, pos + 3));
+						if (index(ips, ip) === -1 && length(ips) < 6)
+							push(ips, ip);
+					}
+					pos += rdlen;
+				}
+				return ips;
+			}
+
+			function query_dns_server(sec, dom, via_proxy) {
+				let dtype = (sec && sec.type) ? lc(trim('' + sec.type)) : 'udp';
+				let host = (sec && sec.server) ? trim('' + sec.server) : '';
+				let port = (sec && sec.server_port) ? (int(sec.server_port) || 0) : 0;
+				let dpath = (sec && sec.path) ? trim('' + sec.path) : '/dns-query';
+
+				if (!length(host) || host === 'local' || host === 'wan' || host === 'localhost') {
+					const rconf = readfile('/tmp/resolv.conf.d/resolv.conf.auto') || '';
+					const rm = match(rconf, /nameserver[ \t]+([0-9a-fA-F.:]+)/);
+					host = (rm && rm[1]) ? rm[1] : '223.5.5.5';
+					dtype = 'udp';
+					port = 53;
+				}
+				const bare_host = replace(host, /[\[\]]/g, '');
+				const is_v6_host = (index(bare_host, ':') !== -1);
+				const fmt_host = is_v6_host ? `[${bare_host}]` : bare_host;
+
+				let label;
+				if (dtype === 'https') {
+					const pp = (port && port !== 443) ? `:${port}` : '';
+					const p = (substr(dpath, 0, 1) === '/') ? dpath : ('/' + dpath);
+					label = `https://${fmt_host}${pp}${p}`;
+				} else if (dtype === 'tcp') {
+					label = `tcp://${fmt_host}:${port || 53}`;
+				} else {
+					label = (port && port !== 53) ? `${fmt_host}:${port}` : bare_host;
+				}
+
+				const pkt = build_dns_query(dom);
+				const self_mark = int(uci.get('xroute', 'infra', 'self_mark') || '100');
+				const raw_xr = int(uci.get('xroute', 'infra', 'http_port'));
+				const http_port = (raw_xr >= 1 && raw_xr <= 65535) ? raw_xr : 5334;
+				const raw_mp = int(uci.get('xroute', 'infra', 'mixed_port'));
+				const mixed_port = (raw_mp >= 1 && raw_mp <= 65535) ? raw_mp : 5330;
+				const svc_on = (uci.get('xroute', 'config', 'enabled') === '1');
+
+				if (dtype === 'https') {
+					const tmp_q = `/tmp/xr_dnsq_${time()}_${length(dom)}.bin`;
+					writefile(tmp_q, pkt);
+					const proxy_arg = (via_proxy && svc_on) ? `-x http://127.0.0.1:${http_port}` : '';
+					const curl_args = `-fsSL --max-time 5 ${proxy_arg} -H 'Content-Type: application/dns-message' -H 'Accept: application/dns-message' --data-binary @${shellquote(tmp_q)} ${shellquote(label)}`;
+					let cmd = `/usr/bin/curl ${curl_args} 2>/dev/null`;
+					if (!via_proxy && system('id -u xroute >/dev/null 2>&1 && [ -x /sbin/start-stop-daemon ]') === 0)
+						cmd = `/sbin/start-stop-daemon -c xroute:xroute -S -x /usr/bin/curl -- ${curl_args} 2>/dev/null`;
+					let resp = '';
+					const fd = popen(cmd, 'r');
+					if (fd) {
+						resp = fd.read('all') || '';
+						fd.close();
+					}
+					unlink(tmp_q);
+					return { server: label, ips: parse_dns_a_answers(resp) };
+				}
+
+				const dst_port = port || 53;
+				if (via_proxy && svc_on) {
+					/* TCP DNS over local Xray SOCKS5 (mixed_port) */
+					const s = sock_create(2, SOCK_STREAM | SOCK_NONBLOCK);
+					if (!s) return { server: label, ips: [] };
+					if (!sock_connect_nb(s, { address: '127.0.0.1', port: mixed_port }, 2000)) { s.close(); return { server: label, ips: [] }; }
+					s.send('\x05\x01\x00');
+					const r1 = sock_recv_timeout(s, 2, 3000);
+					if (!r1 || length(r1) < 2 || ord(r1, 1) !== 0) { s.close(); return { server: label, ips: [] }; }
+					let req_addr;
+					const m4 = match(bare_host, /^([0-9]+)\.([0-9]+)\.([0-9]+)\.([0-9]+)$/);
+					if (m4)
+						req_addr = '\x01' + chr(int(m4[1])) + chr(int(m4[2])) + chr(int(m4[3])) + chr(int(m4[4]));
+					else
+						req_addr = '\x03' + chr(length(bare_host)) + bare_host;
+					s.send('\x05\x01\x00' + req_addr + chr((dst_port >> 8) & 0xff) + chr(dst_port & 0xff));
+					const r2 = sock_recv_timeout(s, 32, 3000);
+					if (!r2 || length(r2) < 4 || ord(r2, 1) !== 0) { s.close(); return { server: label, ips: [] }; }
+					const plen = length(pkt);
+					s.send(chr((plen >> 8) & 0xff) + chr(plen & 0xff) + pkt);
+					const raw_r = sock_recv_timeout(s, 2048, 3000);
+					s.close();
+					if (!raw_r || length(raw_r) < 14) return { server: label, ips: [] };
+					return { server: label, ips: parse_dns_a_answers(substr(raw_r, 2)) };
+				}
+
+				/* Direct UDP / TCP with SO_MARK bypass */
+				const stype = (dtype === 'tcp') ? SOCK_STREAM : SOCK_DGRAM;
+				const ais = addrinfo(bare_host, '' + dst_port, { socktype: stype });
+				if (!ais || !length(ais)) return { server: label, ips: [] };
+				const s = sock_create(ais[0].family, stype | SOCK_NONBLOCK);
+				if (!s) return { server: label, ips: [] };
+				s.setopt(SOL_SOCKET, SO_MARK, self_mark);
+				const connected = (dtype === 'tcp')
+					? sock_connect_nb(s, ais[0].addr, 2500)
+					: !!s.connect(ais[0].addr);
+				if (!connected) { s.close(); return { server: label, ips: [] }; }
+				if (dtype === 'tcp') {
+					const plen = length(pkt);
+					s.send(chr((plen >> 8) & 0xff) + chr(plen & 0xff) + pkt);
+					const raw_r = sock_recv_timeout(s, 2048, 3000);
+					s.close();
+					if (!raw_r || length(raw_r) < 14) return { server: label, ips: [] };
+					return { server: label, ips: parse_dns_a_answers(substr(raw_r, 2)) };
+				}
+				s.send(pkt);
+				const resp = sock_recv_timeout(s, 2048, 3000);
+				s.close();
+				return { server: label, ips: parse_dns_a_answers(resp) };
+			}
+
+			let dns = null;
+			if (!is_ip && (act === 'all' || act === 'direct_dns' || act === 'proxy_dns')) {
+				let direct_srv = null, direct_ips = null;
+				if (act === 'all' || act === 'direct_dns') {
+					const d_sec = uci.get_all('xroute', 'preset_dns_direct') || uci.get_all('xroute', 'preset_dns_china') || {};
+					const dr = query_dns_server(d_sec, q, false);
+					direct_srv = dr.server;
+					direct_ips = dr.ips;
+				}
+
+				let proxy_srv = null, proxy_ips = null;
+				if (act === 'all' || act === 'proxy_dns') {
+					const p_sec = uci.get_all('xroute', 'preset_dns_proxy') || uci.get_all('xroute', 'preset_dns_overseas') || { type: 'https', server: '1.1.1.1', path: '/dns-query' };
+					const pr = query_dns_server(p_sec, q, true);
+					proxy_srv = pr.server;
+					proxy_ips = pr.ips;
+				}
+
+				dns = {
+					direct_server: direct_srv,
+					direct_ips,
+					proxy_server: proxy_srv,
+					proxy_ips
+				};
+			}
+
+			return { ok: true, query: q, is_ip, lists: sort(uniq(lists)), matches, dns };
+		}
+	},
+
+	bind_dhcp_lease: {
+		args: { mac: 'mac', ip: 'ip', name: 'name' },
+		call: function(req) {
+			const mac = lc(trim('' + (req.args?.mac || '')));
+			const ip = trim('' + (req.args?.ip || ''));
+			const name = replace(trim('' + (req.args?.name || '')), /[^A-Za-z0-9_-]/g, '');
+			if (!match(mac, /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/) || !match(ip, /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/))
+				return { result: false, error: 'valid MAC and IPv4 required' };
+
+			const uci = cursor();
+			uci.load('dhcp');
+			let existing = null;
+			uci.foreach('dhcp', 'host', (h) => {
+				const hmac = (type(h.mac) === 'array') ? lc(h.mac[0] || '') : lc(h.mac || '');
+				if (hmac === mac || h.ip === ip)
+					existing = h['.name'];
+			});
+			if (existing) {
+				uci.set('dhcp', existing, 'mac', mac);
+				uci.set('dhcp', existing, 'ip', ip);
+				if (length(name))
+					uci.set('dhcp', existing, 'name', name);
+			} else {
+				const sid = uci.add('dhcp', 'host');
+				uci.set('dhcp', sid, 'mac', mac);
+				uci.set('dhcp', sid, 'ip', ip);
+				if (length(name))
+					uci.set('dhcp', sid, 'name', name);
+			}
+			uci.commit('dhcp');
+			system('/etc/init.d/dnsmasq reload >/dev/null 2>&1');
+			return { result: true, updated: !!existing };
+		}
+	},
+
+	update_rule_subs: {
+		call: function() {
+			const uci = cursor();
+			uci.load('xroute');
+			const urls = {};
+			uci.foreach('xroute', 'routing_rule', (cfg) => {
+				if (cfg.enabled !== '1')
+					return;
+				const list = (type(cfg.rule_list_url) === 'array') ? cfg.rule_list_url : (cfg.rule_list_url ? [cfg.rule_list_url] : []);
+				for (let raw_u in list) {
+					const u = trim('' + raw_u);
+					if (match(u, /^https?:\/\//))
+						urls[u] = true;
+				}
+			});
+			const all_urls = keys(urls);
+			if (!length(all_urls))
+				return { ok: true, total: 0, updated: 0, failed: 0 };
+
+			system(`mkdir -p ${XR_DIR}/ruleset`);
+			let updated = 0, failed = 0;
+			for (let u in all_urls) {
+				const dest = `${XR_DIR}/ruleset/sub_${md5(u)}.list`;
+				const tmp = `${dest}.tmp`;
+				const rc = system(`curl -fsSL --proto '=http,https' --proto-redir '=http,https' --max-filesize 5242880 --max-time 15 -o ${shellquote(tmp)} ${shellquote(u)} >/dev/null 2>&1`);
+				if (rc === 0 && stat(tmp)?.size > 0) {
+					system(`mv -f ${shellquote(tmp)} ${shellquote(dest)}`);
+					updated++;
+				} else {
+					system(`rm -f ${shellquote(tmp)}`);
+					failed++;
+				}
+			}
+			if (updated > 0)
+				system('(/etc/init.d/xroute reload >/dev/null 2>&1 </dev/null) &');
+			return { ok: (failed === 0), total: length(all_urls), updated, failed };
+		}
+	},
+
+	preset_apply: {
+		args: { preset: 'preset', node: 'node', reload: 'reload' },
+		call: function(req) {
+			const preset = req.args?.preset;
+			if (!(preset in ['china', 'proxy_mainland_china', 'ir', 'ru', 'tm', 'tr', 'id', 'vn', 'by', 'global', 'bypass_mainland_china', 'gfwlist', 'ir_whitelist', 'ru_blacklist', 'ru_whitelist', 'tm_whitelist', 'tr_whitelist', 'id_whitelist', 'vn_whitelist', 'by_blacklist']))
+				return { result: false, error: 'illegal preset' };
+
+			const node = req.args?.node || '-';
+			if (node !== '-' && !match(node, /^[A-Za-z0-9_]+$/))
+				return { result: false, error: 'illegal node identifier' };
+
+			const rc = system(`ucode -S ${XR_DIR}/scripts/apply_preset.uc ${shellquote(preset)} ${shellquote(node)}`);
+			if (rc !== 0)
+				return { result: false, error: 'failed to apply preset' };
+
+			const should_reload = req.args?.reload;
+			if (should_reload === true || should_reload === '1' || should_reload === 1 || should_reload === 'true')
+				system('(/etc/init.d/xroute reload >/dev/null 2>&1 </dev/null) &');
+
+			return { result: true };
+		}
+	},
+
+	mode_status: {
+		call: function() {
+			return get_mode_status();
+		}
+	},
+
+	set_mode: {
+		args: { mode: 'mode' },
+		call: function(req) {
+			const mode = req.args?.mode;
+			if (!(mode in ['global', 'proxy']))
+				return { result: false, error: 'illegal mode' };
+
+			const st = get_mode_status();
+			if (mode === 'proxy' && st.forced_global)
+				return { result: false, error: 'Missing GeoIP/GeoSite data files' };
+
+			const uci = cursor();
+			uci.load('xroute');
+			if (!uci.get('xroute', 'config'))
+				uci.set('xroute', 'config', 'xroute');
+			uci.set('xroute', 'config', 'routing_mode', mode);
+			uci.commit('xroute');
+
+			system('(/etc/init.d/xroute reload >/dev/null 2>&1 </dev/null) &');
+			return { result: true, ...get_mode_status() };
+		}
+	},
+
+	dns_capture_toggle: {
+		args: { enable: 'enable' },
+		call: function(req) {
+			const en = req.args?.enable;
+			const turn_on = (en === true || en === '1' || en === 1 || en === 'true');
+			const flag_file = `${RUN_DIR}/dns_capture.flag`;
+
+			if (turn_on) {
+				writefile(flag_file, `${time()}\n`);
+				writefile(`${RUN_DIR}/xray-c.log`, '');
+			} else {
+				unlink(flag_file);
+			}
+
+			system('(/etc/init.d/xroute reload >/dev/null 2>&1 </dev/null) &');
+			return { result: true, capturing: turn_on };
+		}
+	},
+
+	dns_unmatched_list: {
+		call: function() {
+			const capturing = true;
+			let fallback_addr = '';
+			const raw_plan = readfile(`${RUN_DIR}/plan.json`);
+			if (raw_plan) {
+				try {
+					const p = json(raw_plan);
+					if (p && p.fallback_dns_addr)
+						fallback_addr = '' + p.fallback_dns_addr;
+				} catch (e) {}
+			}
+
+			function extract_host_token(addr) {
+				if (!addr || addr === 'local' || addr === 'wan')
+					return 'local';
+				let stripped = replace('' + addr, /^[a-zA-Z0-9+.-]+:\/\//, '');
+				if (substr(stripped, 0, 1) === '[') {
+					const m6 = match(stripped, /^\[([^\]]+)\]/);
+					return lc(m6 ? m6[1] : stripped);
+				}
+				return lc(replace(stripped, /[:\/].*$/, ''));
+			}
+
+			const fb_token = extract_host_token(fallback_addr);
+
+			/* Build already-assigned hot rule lookup map */
+			const uci = cursor();
+			uci.load('xroute');
+			const assigned_map = {};
+			const rule_actions = {
+				rule_hot_direct: 'direct',
+				rule_hot_proxy: 'proxy',
+				rule_hot_block: 'block'
+			};
+			for (let rsid in keys(rule_actions)) {
+				const act = rule_actions[rsid];
+				const doms = uci.get('xroute', rsid, 'domains');
+				const arr = (type(doms) === 'array') ? doms : (doms ? [doms] : []);
+				for (let d in arr) {
+					const clean = lc(replace(trim('' + d), /^(full:|domain:)/, ''));
+					if (clean)
+						assigned_map[clean] = act;
+				}
+			}
+
+			const direct_token = extract_host_token(uci.get('xroute', 'preset_dns_direct', 'server') || 'local');
+			const proxy_token = extract_host_token(uci.get('xroute', 'preset_dns_proxy', 'server') || '1.1.1.1');
+
+			function classify_dns(srv_desc) {
+				if (index(srv_desc, 'fakedns') !== -1)
+					return 'proxy';
+				if (fb_token && fb_token !== 'local' && index(srv_desc, fb_token) !== -1)
+					return 'fallback';
+				if (proxy_token && proxy_token !== 'local' && index(srv_desc, proxy_token) !== -1)
+					return 'proxy';
+				if (direct_token && direct_token !== 'local' && index(srv_desc, direct_token) !== -1)
+					return 'direct';
+				if (index(srv_desc, 'udp:') !== -1 || index(srv_desc, 'local') !== -1)
+					return (fb_token === 'local' && direct_token !== 'local') ? 'fallback' : 'direct';
+				return 'fallback';
+			}
+
+			const window_sec = 300;
+			const now_lt = localtime();
+			const now_day_sec = now_lt.hour * 3600 + now_lt.min * 60 + now_lt.sec;
+			const today_str = sprintf('%04d/%02d/%02d', now_lt.year, now_lt.mon, now_lt.mday);
+			const yest_lt = localtime(time() - 86400);
+			const yest_str = sprintf('%04d/%02d/%02d', yest_lt.year, yest_lt.mon, yest_lt.mday);
+
+			const by_key = {};
+			let seq = 0;
+			const fd = open(`${RUN_DIR}/xray-c.log`, 'r');
+			if (fd) {
+				for (let line = fd.read('line'); length(line); line = fd.read('line')) {
+					const m = match(line, /^([0-9]{4}\/[0-9]{2}\/[0-9]{2}) ([0-9]{2}):([0-9]{2}):([0-9]{2})\.[0-9]+ \[Info\] app\/dns: (.+?) got answer: ([A-Za-z0-9._-]+)\.?( Type[A-Z]+)? -> \[([^\]]*)\]/);
+					if (!m)
+						continue;
+					const dstr = m[1];
+					const log_sec = int(m[2]) * 3600 + int(m[3]) * 60 + int(m[4]);
+					let age = -1;
+					if (dstr === today_str)
+						age = now_day_sec - log_sec;
+					else if (dstr === yest_str)
+						age = (86400 - log_sec) + now_day_sec;
+					if (age < -5 || age > window_sec)
+						continue;
+
+					const ts = `${m[2]}:${m[3]}:${m[4]}`;
+					const srv_desc = lc(m[5]);
+					const dom = lc(replace(m[6], /\.+$/, ''));
+					const ips_raw = trim(m[8]);
+
+					if (!dom || dom === 'healthcheck.xroute.internal' || match(dom, /\.(lan|local|home\.arpa)$/))
+						continue;
+
+					const cat = classify_dns(srv_desc);
+					const is_fake = (index(srv_desc, 'fakedns') !== -1);
+					const key = `${cat}|${dom}`;
+					let rec = by_key[key];
+					if (!rec) {
+						rec = { domain: dom, category: cat, fakedns: is_fake, ips: [], count: 0, last_time: ts, order: 0, assigned: assigned_map[dom] || '' };
+						by_key[key] = rec;
+					}
+					if (is_fake)
+						rec.fakedns = true;
+					rec.count++;
+					rec.last_time = ts;
+					rec.order = ++seq;
+					if (ips_raw) {
+						for (let ip in split(ips_raw, /\s+/)) {
+							if (ip && index(rec.ips, ip) === -1 && length(rec.ips) < 6)
+								push(rec.ips, ip);
+						}
+					}
+				}
+				fd.close();
+			}
+
+			const list = sort(values(by_key), (a, b) => b.order - a.order);
+			const counts = { fallback: 0, proxy: 0, direct: 0, all: 0 };
+			const items = [];
+			for (let i = 0; i < length(list) && i < 200; i++) {
+				const it = list[i];
+				counts[it.category] = (counts[it.category] || 0) + 1;
+				counts.all++;
+				push(items, {
+					domain: it.domain,
+					category: it.category,
+					fakedns: !!it.fakedns,
+					ips: it.ips,
+					count: it.count,
+					last_time: it.last_time,
+					assigned: it.assigned
+				});
+			}
+
+			return {
+				capturing,
+				fallback_server: fb_token || fallback_addr,
+				window_sec,
+				counts,
+				items
+			};
+		}
+	},
+
+	hot_rule_add: {
+		args: { domain: 'domain', action: 'action' },
+		call: function(req) {
+			const raw_dom = lc(replace(trim('' + (req.args?.domain || '')), /\.+$/, ''));
+			const act = req.args?.action;
+			if (!raw_dom || !match(raw_dom, /^[a-z0-9][a-z0-9.-]*\.[a-z0-9-]+$/))
+				return { result: false, error: 'invalid domain' };
+			if (!(act in ['direct', 'proxy', 'block']))
+				return { result: false, error: 'invalid action' };
+
+			const meta = {
+				direct: { sid: 'rule_hot_direct', label: 'Quick Direct Domains', action: 'route', outbound: 'direct-out' },
+				proxy:  { sid: 'rule_hot_proxy',  label: 'Quick Proxy Domains',  action: 'route', outbound: 'proxy-out' },
+				block:  { sid: 'rule_hot_block',  label: 'Quick Block Domains',  action: 'reject', outbound: 'block-out' }
+			};
+			const entry = `full:${raw_dom}`;
+
+			const uci = cursor();
+			uci.load('xroute');
+
+			/* Remove domain from any other quick rule section to avoid conflicts */
+			for (let k in keys(meta)) {
+				const sid = meta[k].sid;
+				if (!uci.get('xroute', sid))
+					continue;
+				const cur = uci.get('xroute', sid, 'domains');
+				const arr = (type(cur) === 'array') ? cur : (cur ? [cur] : []);
+				const filtered = filter(arr, (d) => lc(replace(trim('' + d), /^(full:|domain:)/, '')) !== raw_dom);
+				if (k !== act) {
+					if (length(filtered))
+						uci.set('xroute', sid, 'domains', filtered);
+					else
+						uci.delete('xroute', sid);
+				}
+			}
+
+			/* Add domain to target quick rule section */
+			const target = meta[act];
+			const is_new = !uci.get('xroute', target.sid);
+			if (is_new) {
+				uci.set('xroute', target.sid, 'routing_rule');
+				uci.set('xroute', target.sid, 'label', target.label);
+				uci.set('xroute', target.sid, 'enabled', '1');
+				uci.set('xroute', target.sid, 'engine', 'xray');
+				uci.set('xroute', target.sid, 'action', target.action);
+				uci.set('xroute', target.sid, 'outbound', target.outbound);
+			} else {
+				uci.set('xroute', target.sid, 'enabled', '1');
+			}
+			const cur_t = uci.get('xroute', target.sid, 'domains');
+			let next_t = (type(cur_t) === 'array') ? [...cur_t] : (cur_t ? [cur_t] : []);
+			next_t = filter(next_t, (d) => lc(replace(trim('' + d), /^(full:|domain:)/, '')) !== raw_dom);
+			push(next_t, entry);
+			uci.set('xroute', target.sid, 'domains', next_t);
+
+			/* Ensure quick rules sit ahead of preset/final rules so they always take priority */
+			if (is_new) {
+				const all_secs = [];
+				uci.foreach('xroute', null, (s) => push(all_secs, s['.name']));
+				let anchor_idx = -1;
+				for (let anchor in ['rule_xray_ads', 'rule_xray_proxy_dom', 'rule_xray_direct_dom', 'rule_xray_final']) {
+					const idx = index(all_secs, anchor);
+					if (idx > 0) {
+						anchor_idx = idx;
+						break;
+					}
+				}
+				if (anchor_idx > 0)
+					uci.reorder('xroute', target.sid, anchor_idx);
+			}
+			const svc_enabled = uci.get('xroute', 'config', 'enabled') === '1';
+			uci.commit('xroute');
+
+			/* Unified L1/L2/L3 smart apply: 'block' hits L1 hot adrules (~0.2s),
+			 * 'direct'/'proxy' hits L2 fast_reload_xray (~0.8s, dnsmasq/nftables untouched). */
+			let apply_mode = 'stopped';
+			if (svc_enabled) {
+				const fd = popen(`/usr/bin/ucode -S ${shellquote(XR_DIR + '/scripts/xray_hot.uc')} smart_apply 2>/dev/null`);
+				const raw = fd ? trim(fd.read('all') || '') : '';
+				if (fd) fd.close();
+				apply_mode = 'full';
+				try {
+					const obj = json(raw);
+					if (obj && obj.mode)
+						apply_mode = obj.mode;
+				} catch (e) {
+					system('(/etc/init.d/xroute reload >/dev/null 2>&1 </dev/null) &');
+				}
+			}
+
+			return { result: true, hot: (apply_mode === 'hot'), apply_mode, domain: raw_dom, action: act };
+		}
+	}
+};
+
+return { 'luci.xroute': methods };

@@ -1,0 +1,17 @@
+#!/bin/sh
+
+[ -f "/www/luci-static/resources/icons/loading.gif" ] && \
+	sed -i "s,/loading.svg,/loading.gif,g" "/www/luci-static/resources/view/xroute/home.js"
+
+# Disable heavy geosite:category-ads-all by default on <=128MB RAM routers to prevent OOM
+if [ -r /proc/meminfo ]; then
+	mem_kb="$(awk '/^MemTotal:/ {print $2; exit}' /proc/meminfo 2>/dev/null)"
+	if [ -n "$mem_kb" ] && [ "$mem_kb" -le 131072 ] 2>/dev/null; then
+		if [ "$(uci -q get xroute.rule_xray_ads.enabled)" = "1" ]; then
+			uci -q set xroute.rule_xray_ads.enabled='0'
+			uci -q commit xroute
+		fi
+	fi
+fi
+
+exit 0

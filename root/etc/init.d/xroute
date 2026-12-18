@@ -1,0 +1,439 @@
+#!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# Copyright (C) 2022-2026 ImmortalWrt.org / XRoute
+
+USE_PROCD=1
+
+START=99
+STOP=10
+
+EXTRA_COMMANDS="fast_reload_xray"
+EXTRA_HELP="	fast_reload_xray	Fast-reload only the Xray instance without touching dnsmasq/nftables/cron"
+
+CONF="xroute"
+PROG="/usr/bin/xray"
+
+XR_DIR="/etc/xroute"
+RESOURCES_DIR="$XR_DIR/resources"
+RUN_DIR="/var/run/xroute"
+LOG_PATH="$RUN_DIR/xroute.log"
+CAP_FILE="/etc/capabilities/xroute.json"
+
+# we don't know which is the default server, just take the first one
+DNSMASQ_UCI_CONFIG="$(uci -q show "dhcp.@dnsmasq[0]" | awk 'NR==1 {split($0, conf, /[.=]/); print conf[2]}')"
+if [ -f "/tmp/etc/dnsmasq.conf.$DNSMASQ_UCI_CONFIG" ]; then
+	DNSMASQ_DIR="$(awk -F '[=,]' '/^conf-dir=/ {print $2; exit}' "/tmp/etc/dnsmasq.conf.$DNSMASQ_UCI_CONFIG")/dnsmasq-xroute.d"
+else
+	DNSMASQ_DIR="/tmp/dnsmasq.d/dnsmasq-xroute.d"
+fi
+
+is_service_enabled() {
+	local enabled legacy_outbound
+	config_get enabled "config" "enabled" ""
+	if [ -z "$enabled" ]; then
+		config_get legacy_outbound "routing" "default_outbound" "nil"
+		[ "$legacy_outbound" != "nil" ] && enabled="1" || enabled="0"
+	fi
+	[ "$enabled" = "1" ]
+}
+
+log() {
+	mkdir -p "$RUN_DIR"
+	echo -e "$(date "+%Y-%m-%d %H:%M:%S") [DAEMON] $*" >> "$LOG_PATH"
+}
+
+ensure_geodata() {
+	local res_file
+	for res_file in "geoip.dat" "geosite.dat"; do
+		if [ ! -s "$RESOURCES_DIR/$res_file" ]; then
+			if [ -s "/usr/share/xray/$res_file" ]; then
+				ln -sf "/usr/share/xray/$res_file" "$RESOURCES_DIR/$res_file"
+			else
+				log "Notice: missing $res_file; Global Mode will be enforced."
+			fi
+		elif [ ! -L "$RESOURCES_DIR/$res_file" ]; then
+			chmod a+r "$RESOURCES_DIR/$res_file" 2>/dev/null
+		fi
+	done
+}
+
+resolve_go_mem_env() {
+	GO_MEMLIMIT=""
+	GO_GC=""
+	config_get GO_MEMLIMIT "config" "gomemlimit" ""
+	if [ -r /proc/meminfo ]; then
+		local mem_kb
+		mem_kb=$(awk '/^MemTotal:/ {print $2; exit}' /proc/meminfo 2>/dev/null)
+		if [ -n "$mem_kb" ]; then
+			if [ "$mem_kb" -le 131072 ] 2>/dev/null; then
+				[ -z "$GO_MEMLIMIT" ] && GO_MEMLIMIT="48MiB"
+				GO_GC="50"
+			elif [ "$mem_kb" -le 262144 ] 2>/dev/null; then
+				[ -z "$GO_MEMLIMIT" ] && GO_MEMLIMIT="96MiB"
+				GO_GC="75"
+			fi
+		fi
+	fi
+}
+
+is_low_mem_reload() {
+	[ -r /proc/meminfo ] || return 1
+	local total_kb avail_kb
+	total_kb=$(awk '/^MemTotal:/ {print $2; exit}' /proc/meminfo 2>/dev/null)
+	avail_kb=$(awk '/^MemAvailable:/ {print $2; exit}' /proc/meminfo 2>/dev/null)
+	if [ -n "$total_kb" ] && [ "$total_kb" -le 131072 ] 2>/dev/null; then
+		return 0
+	fi
+	if [ -n "$avail_kb" ] && [ "$avail_kb" -le 81920 ] 2>/dev/null; then
+		return 0
+	fi
+	return 1
+}
+
+validate_client_config() {
+	local out_file="$1"
+	local custom_run_dir="$2"
+	if [ -n "$custom_run_dir" ]; then
+		mkdir -p "$custom_run_dir"
+		XR_RUN_DIR="$custom_run_dir" XR_OUTPUT_FILE="$out_file" ucode -S "$XR_DIR/scripts/generate_client.uc" 2>>"$LOG_PATH"
+	else
+		XR_OUTPUT_FILE="$out_file" ucode -S "$XR_DIR/scripts/generate_client.uc" 2>>"$LOG_PATH"
+	fi
+	if [ ! -s "$out_file" ]; then
+		log "Error: failed to generate client configuration."
+		return 1
+	fi
+	resolve_go_mem_env
+	if ! env XRAY_LOCATION_ASSET="$RESOURCES_DIR" ${GO_MEMLIMIT:+GOMEMLIMIT="$GO_MEMLIMIT"} ${GO_GC:+GOGC="$GO_GC"} "$PROG" run -test -c "$out_file" >>"$LOG_PATH" 2>&1; then
+		log "Error: wrong client configuration detected."
+		return 1
+	fi
+	return 0
+}
+
+write_fakedns_bypass_dhcp() {
+	local fakedns_enabled="$1"
+	local bypass_conf="$DNSMASQ_DIR/bypass-dhcp.conf"
+	rm -f "$bypass_conf"
+	[ "$fakedns_enabled" = "1" ] || return 0
+
+	local direct_dns
+	direct_dns="$(uci -q get "$CONF.preset_dns_direct.server")"
+	case "$direct_dns" in
+		''|'local'|'wan')
+			direct_dns="$(ubus call network.interface.wan status 2>/dev/null | jsonfilter -e '@["dns-server"][0]' 2>/dev/null)"
+			;;
+	esac
+	case "$direct_dns" in
+		''|*[!0-9.]*) direct_dns="223.5.5.5" ;;
+	esac
+
+	local macs
+	macs="$(ucode -S -e '
+		import { cursor } from "uci";
+		const u = cursor(); u.load("xroute");
+		const out = [];
+		const push_mac = (m) => { if (m && match(m, /^[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}$/)) push(out, lc(m)); };
+		const legacy = u.get("xroute", "control", "lan_direct_mac_addrs");
+		if (type(legacy) === "array") for (let m in legacy) push_mac(m);
+		u.foreach("xroute", "lan_host", (c) => {
+			if (c.enabled === "1" && c.mode === "bypass") push_mac(trim(c.target || c.macaddr || ""));
+		});
+		print(join("\n", uniq(out)));
+	' 2>/dev/null)"
+
+	[ -n "$macs" ] || return 0
+	mkdir -p "$DNSMASQ_DIR"
+	{
+		for m in $macs; do
+			echo "dhcp-host=$m,set:xr_direct"
+		done
+		echo "dhcp-option=tag:xr_direct,6,$direct_dns"
+	} > "$bypass_conf"
+}
+
+start_service() {
+	config_load "$CONF"
+
+	if ! is_service_enabled; then
+		return 1
+	fi
+
+	mkdir -p "$RUN_DIR" "$RESOURCES_DIR"
+	ensure_geodata
+
+	# Reuse pre-validated config from reload_service if available, else generate/validate atomically
+	if [ -s "$RUN_DIR/xray-c.ready.json" ]; then
+		mv -f "$RUN_DIR/xray-c.ready.json" "$RUN_DIR/xray-c.json"
+		[ -s "$RUN_DIR/plan.ready.json" ] && mv -f "$RUN_DIR/plan.ready.json" "$RUN_DIR/plan.json"
+		[ -f "$RUN_DIR/force_proxy_domains.ready.txt" ] && mv -f "$RUN_DIR/force_proxy_domains.ready.txt" "$RUN_DIR/force_proxy_domains.txt"
+	else
+		local tmp_cfg="$RUN_DIR/xray-c.tmp.json"
+		if ! validate_client_config "$tmp_cfg"; then
+			rm -f "$tmp_cfg"
+			return 1
+		fi
+		mv -f "$tmp_cfg" "$RUN_DIR/xray-c.json"
+	fi
+	chmod 0644 "$RUN_DIR/xray-c.json"
+
+	# Auto update
+	local auto_update auto_update_time
+	config_get_bool auto_update "subscription" "auto_update" "0"
+	sed -i "/#${CONF}_autosetup/d" "/etc/crontabs/root" 2>"/dev/null"
+	if [ "$auto_update" = "1" ]; then
+		config_get auto_update_time "subscription" "auto_update_time" "2"
+		case "$auto_update_time" in
+			''|*[!0-9]*) auto_update_time="2" ;;
+		esac
+		[ "$auto_update_time" -gt 23 ] 2>/dev/null && auto_update_time="2"
+		printf '0 %s * * * %s/scripts/update_crond.sh #%s_autosetup\n' "$auto_update_time" "$XR_DIR" "$CONF" >> "/etc/crontabs/root"
+	fi
+	/etc/init.d/cron restart >"/dev/null" 2>&1
+
+	# Keep dnsmasq on its normal upstream until the Xray DNS listener is healthy.
+	local ipv6_support dns_port fakedns_enabled auto_flush_ct
+	config_get_bool ipv6_support "config" "ipv6_support" "0"
+	config_get_bool auto_flush_ct "config" "auto_flush_conntrack" "0"
+	config_get_bool fakedns_enabled "dns" "fakedns_enabled" "0"
+	resolve_go_mem_env
+	config_get dns_port "infra" "dns_port" "5333"
+
+	local had_stale_dns="0"
+	[ -f "$DNSMASQ_DIR/../dnsmasq-xroute.conf" ] && had_stale_dns="1"
+	rm -f "$DNSMASQ_DIR/../dnsmasq-xroute.conf" "$DNSMASQ_DIR/redirect-dns.conf" "$DNSMASQ_DIR/bypass-dhcp.conf"
+	rmdir "$DNSMASQ_DIR" 2>"/dev/null"
+	write_fakedns_bypass_dhcp "$fakedns_enabled"
+	[ "$had_stale_dns" = "1" ] && /etc/init.d/dnsmasq restart >"/dev/null" 2>&1
+
+	# Setup TProxy routing table
+	local table_mark tproxy_mark
+	config_get table_mark "infra" "table_mark" "100"
+	config_get tproxy_mark "infra" "tproxy_mark" "101"
+
+	# Persist applied marks so stop_service cleans up accurately even if UCI changed
+	printf 'APPLIED_TABLE_MARK=%s\nAPPLIED_TPROXY_MARK=%s\n' "$table_mark" "$tproxy_mark" > "$RUN_DIR/marks.env"
+
+	while ip rule del fwmark "$tproxy_mark" table "$table_mark" 2>"/dev/null"; do :; done
+	ip rule add fwmark "$tproxy_mark" table "$table_mark"
+	ip route replace local 0.0.0.0/0 dev lo table "$table_mark"
+
+	if [ "$ipv6_support" -eq "1" ]; then
+		while ip -6 rule del fwmark "$tproxy_mark" table "$table_mark" 2>"/dev/null"; do :; done
+		ip -6 rule add fwmark "$tproxy_mark" table "$table_mark"
+		ip -6 route replace local ::/0 dev lo table "$table_mark"
+	fi
+
+	# Setup standalone firewall table BEFORE launching dns-guard (eliminates nftset race)
+	local tmp_nft="$RUN_DIR/rules.tmp.nft"
+	if ! utpl -S "$XR_DIR/scripts/firewall_post.ut" > "$tmp_nft" 2>>"$LOG_PATH"; then
+		rm -f "$tmp_nft"
+		log "Error: failed to render nftables rules."
+		return 1
+	fi
+	if ! nft -c -f "$tmp_nft" >>"$LOG_PATH" 2>&1; then
+		rm -f "$tmp_nft"
+		log "Error: nftables syntax validation failed; keeping firewall untouched."
+		return 1
+	fi
+	mv -f "$tmp_nft" "$RUN_DIR/rules.nft"
+	if ! nft -f "$RUN_DIR/rules.nft" >>"$LOG_PATH" 2>&1; then
+		log "Error: failed to apply nftables rules."
+		return 1
+	fi
+	[ "$auto_flush_ct" = "1" ] && command -v conntrack >/dev/null 2>&1 && conntrack -F >/dev/null 2>&1
+
+	echo > "$RUN_DIR/xray-c.log"
+
+	# xray (client)
+	procd_open_instance "xray-c"
+
+	procd_set_param command "$PROG"
+	procd_append_param command run -c "$RUN_DIR/xray-c.json"
+
+	procd_set_param env XRAY_LOCATION_ASSET="$RESOURCES_DIR"
+	# QUIC-GO GSO is broken on kernel 6.6 currently
+	uname -r | grep -Eq "^6\.6" && procd_append_param env QUIC_GO_DISABLE_GSO="true"
+	[ -n "$GO_MEMLIMIT" ] && procd_append_param env GOMEMLIMIT="$GO_MEMLIMIT"
+	[ -n "$GO_GC" ] && procd_append_param env GOGC="$GO_GC"
+
+	# P1: Drop privileges to non-root 'xroute' user when available
+	if id -u xroute >/dev/null 2>&1 && [ -x "/sbin/ujail" ] && [ -f "$CAP_FILE" ]; then
+		chown xroute:xroute "$RUN_DIR/xray-c.log" 2>/dev/null
+		procd_add_jail xroute
+		procd_set_param capabilities "$CAP_FILE"
+		procd_set_param user xroute
+		procd_set_param group xroute
+		procd_set_param no_new_privs 1
+	fi
+
+	procd_set_param limits core="unlimited"
+	procd_set_param limits nofile="1000000 1000000"
+	procd_set_param stderr 1
+	procd_set_param respawn 3600 1 5
+
+	procd_close_instance
+
+	# Monitor the Xray DNS listener and only redirect dnsmasq while it responds.
+	procd_open_instance "dns-guard"
+	procd_set_param command /usr/bin/ucode -S "$XR_DIR/scripts/dns_guard.uc"
+	procd_set_param env XR_DNSMASQ_DIR="$DNSMASQ_DIR" XR_DNS_PORT="$dns_port" \
+		XR_FORCE_PROXY_FILE="$RUN_DIR/force_proxy_domains.txt"
+	procd_set_param stderr 1
+	procd_set_param respawn 3600 5 5
+	procd_close_instance
+
+	# log-cleaner
+	procd_open_instance "log-cleaner"
+	procd_set_param command "$XR_DIR/scripts/clean_log.sh"
+	procd_set_param respawn
+	procd_close_instance
+
+	# Prepare ruleset directory
+	[ -d "$XR_DIR/ruleset" ] || mkdir -p "$XR_DIR/ruleset"
+
+	log "Xray $("$PROG" version 2>/dev/null | awk 'NR==1 {print $2}') started."
+}
+
+stop_service() {
+	sed -i "/#${CONF}_autosetup/d" "/etc/crontabs/root" 2>"/dev/null"
+	/etc/init.d/cron restart >"/dev/null" 2>&1
+
+	config_load "$CONF"
+	local table_mark tproxy_mark APPLIED_TABLE_MARK APPLIED_TPROXY_MARK
+	config_get table_mark "infra" "table_mark" "100"
+	config_get tproxy_mark "infra" "tproxy_mark" "101"
+	if [ -f "$RUN_DIR/marks.env" ]; then
+		. "$RUN_DIR/marks.env"
+		[ -n "$APPLIED_TABLE_MARK" ] && table_mark="$APPLIED_TABLE_MARK"
+		[ -n "$APPLIED_TPROXY_MARK" ] && tproxy_mark="$APPLIED_TPROXY_MARK"
+		rm -f "$RUN_DIR/marks.env"
+	fi
+
+	# TProxy policy routing
+	while ip rule del fwmark "$tproxy_mark" table "$table_mark" 2>"/dev/null"; do :; done
+	ip route del local 0.0.0.0/0 dev lo table "$table_mark" 2>"/dev/null"
+	while ip -6 rule del fwmark "$tproxy_mark" table "$table_mark" 2>"/dev/null"; do :; done
+	ip -6 route del local ::/0 dev lo table "$table_mark" 2>"/dev/null"
+
+	# Nftables rules: instant atomic delete of standalone table inet xroute
+	nft delete table inet xroute 2>"/dev/null"
+	rm -f "$RUN_DIR/rules.nft" "$RUN_DIR/plan.json" \
+		"$RUN_DIR/fw4_pre.nft" "$RUN_DIR/fw4_forward.nft" "$RUN_DIR/fw4_input.nft" "$RUN_DIR/fw4_post.nft"
+
+	# Remove DNS hijack
+	rm -rf "$DNSMASQ_DIR/../dnsmasq-xroute.conf" "$DNSMASQ_DIR"
+	/etc/init.d/dnsmasq restart >"/dev/null" 2>&1
+
+	rm -f "$RUN_DIR/xray-c.json" "$RUN_DIR/xray-c.tmp.json" "$RUN_DIR/xray-c.probe.json" "$RUN_DIR/xray-c.log" \
+		"$RUN_DIR/force_proxy_domains.txt"
+
+	log "Service stopped."
+}
+
+fast_reload_xray() {
+	(
+		flock -w 30 9 || {
+			log "Fast reload skipped: lock busy."
+			return 1
+		}
+		config_load "$CONF"
+		if ! is_service_enabled || is_low_mem_reload || [ ! -s "$RUN_DIR/xray-c.json" ]; then
+			return 2
+		fi
+		mkdir -p "$RUN_DIR" "$RESOURCES_DIR"
+		ensure_geodata
+
+		local probe_dir="$RUN_DIR/fast.$$"
+		local probe_cfg="$probe_dir/xray-c.probe.json"
+		if ! validate_client_config "$probe_cfg" "$probe_dir"; then
+			rm -rf "$probe_dir"
+			log "Fast reload aborted (circuit breaker): keeping existing running Xray intact."
+			return 1
+		fi
+
+		mv -f "$probe_cfg" "$RUN_DIR/xray-c.json"
+		chmod 0644 "$RUN_DIR/xray-c.json"
+		[ -s "$probe_dir/plan.json" ] && mv -f "$probe_dir/plan.json" "$RUN_DIR/plan.json"
+		[ -f "$probe_dir/force_proxy_domains.txt" ] && mv -f "$probe_dir/force_proxy_domains.txt" "$RUN_DIR/force_proxy_domains.txt"
+		rm -rf "$probe_dir"
+
+		if ! ubus call service signal '{"name":"xroute","instance":"xray-c","signal":15}' >/dev/null 2>&1; then
+			return 2
+		fi
+		log "Fast-reloaded Xray instance (dnsmasq/nftables/cron untouched)."
+		return 0
+	) 9>"/var/lock/xroute.lock"
+}
+
+reload_service() {
+	(
+		flock -w 30 9 || {
+			log "Reload skipped: lock busy."
+			return 1
+		}
+		config_load "$CONF"
+
+		if is_service_enabled; then
+			mkdir -p "$RUN_DIR" "$RESOURCES_DIR"
+			ensure_geodata
+			if is_low_mem_reload && [ -s "$RUN_DIR/xray-c.json" ]; then
+				# Low-memory safe reload: back up last good config, stop old Xray first to avoid dual-instance OOM,
+				# validate new config, and roll back to backup if validation fails.
+				local bak_dir="$RUN_DIR/rollback.$$"
+				mkdir -p "$bak_dir"
+				cp -f "$RUN_DIR/xray-c.json" "$bak_dir/xray-c.json"
+				[ -s "$RUN_DIR/plan.json" ] && cp -f "$RUN_DIR/plan.json" "$bak_dir/plan.json"
+				[ -f "$RUN_DIR/force_proxy_domains.txt" ] && cp -f "$RUN_DIR/force_proxy_domains.txt" "$bak_dir/force_proxy_domains.txt"
+
+				log "Low-memory reload: stopping current Xray before validation."
+				stop
+
+				local probe_dir="$RUN_DIR/probe.$$"
+				local probe_cfg="$probe_dir/xray-c.probe.json"
+				if ! validate_client_config "$probe_cfg" "$probe_dir"; then
+					rm -rf "$probe_dir"
+					log "Reload validation failed; rolling back to previous working configuration."
+					mv -f "$bak_dir/xray-c.json" "$RUN_DIR/xray-c.ready.json"
+					[ -s "$bak_dir/plan.json" ] && mv -f "$bak_dir/plan.json" "$RUN_DIR/plan.ready.json"
+					[ -f "$bak_dir/force_proxy_domains.txt" ] && mv -f "$bak_dir/force_proxy_domains.txt" "$RUN_DIR/force_proxy_domains.ready.txt"
+					rm -rf "$bak_dir"
+					start
+					return 1
+				fi
+				rm -rf "$bak_dir"
+				mv -f "$probe_cfg" "$RUN_DIR/xray-c.ready.json"
+				[ -s "$probe_dir/plan.json" ] && mv -f "$probe_dir/plan.json" "$RUN_DIR/plan.ready.json"
+				[ -f "$probe_dir/force_proxy_domains.txt" ] && mv -f "$probe_dir/force_proxy_domains.txt" "$RUN_DIR/force_proxy_domains.ready.txt"
+				rm -rf "$probe_dir"
+				start
+				return 0
+			fi
+
+			local probe_dir="$RUN_DIR/probe.$$"
+			local probe_cfg="$probe_dir/xray-c.probe.json"
+			if ! validate_client_config "$probe_cfg" "$probe_dir"; then
+				rm -rf "$probe_dir"
+				log "Reload aborted (circuit breaker): keeping existing running service intact."
+				return 1
+			fi
+			mv -f "$probe_cfg" "$RUN_DIR/xray-c.ready.json"
+			[ -s "$probe_dir/plan.json" ] && mv -f "$probe_dir/plan.json" "$RUN_DIR/plan.ready.json"
+			[ -f "$probe_dir/force_proxy_domains.txt" ] && mv -f "$probe_dir/force_proxy_domains.txt" "$RUN_DIR/force_proxy_domains.ready.txt"
+			rm -rf "$probe_dir"
+		fi
+
+		log "Reloading service..."
+		stop
+		start
+	) 9>"/var/lock/xroute.lock"
+}
+
+service_triggers() {
+	procd_add_reload_trigger "$CONF"
+	procd_add_interface_trigger "interface.*.up" wan /usr/bin/ucode -S "$XR_DIR/scripts/wan_check.uc"
+	if [ "$(uci -q get "$CONF.config.ipv6_support")" = "1" ]; then
+		procd_add_interface_trigger "interface.*.up" wan6 /usr/bin/ucode -S "$XR_DIR/scripts/wan_check.uc"
+	fi
+}
